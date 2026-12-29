@@ -65,17 +65,7 @@ enum TerminalTraceParser {
     /// The last command and its output, or nil when the buffer has no text.
     static func extract(from buffer: String, maxLines: Int = defaultMaxLines) -> TerminalTrace? {
         let lines = cleanLines(buffer)
-        guard !lines.isEmpty else { return nil }
-
-        // An AI tool's input box and the footer under it, or the shell prompt waiting for the next
-        // command, close the screen: neither is part of the trace.
-        let box = TerminalInputBox.find(in: lines, isShellPrompt: isPrompt)
-        var end = box?.start ?? lines.count
-        if box == nil, end > 1, isPrompt(lines[end - 1]) { end -= 1 }
-        while end > 0, lines[end - 1].isEmpty || isBarePrompt(lines[end - 1]) { end -= 1 }
-        guard end > 0 else { return nil }
-
-        let prompts = commandLines(in: Array(lines[..<end]), box: box)
+        guard let (end, prompts) = commands(in: lines) else { return nil }
         var start = prompts.last
         // A command with no output (just `clear`, say) tells nothing; show the one before it too.
         if let last = start, last == end - 1, prompts.count > 1 {
@@ -109,6 +99,59 @@ enum TerminalTraceParser {
         )
     }
 
+    /// The last command, without its prompt, and the last thing a command printed, uncut. The command is
+    /// nil when the text has no prompt. Nil when there's no text.
+    static func lastExchange(in buffer: String) -> (command: String?, output: [String])? {
+        let lines = cleanLines(buffer)
+        guard let (end, prompts) = commands(in: lines) else { return nil }
+        guard let last = prompts.last else { return (nil, Array(lines[..<end])) }
+        let command = typedCommand(in: lines[last])
+        var next = end
+        for prompt in prompts.reversed() {
+            let output = trimmingBlankEdges(Array(lines[(prompt + 1)..<next]))
+            if !output.isEmpty { return (command, output) }
+            next = prompt
+        }
+        return (command, [])
+    }
+
+    /// What was typed after the prompt: `make test` from `user@mac Cheese % make test`.
+    static func typedCommand(in line: String) -> String {
+        let trimmed = line.drop(while: \.isWhitespace)
+        guard let first = trimmed.first else { return "" }
+        var rest: Substring
+        if symbolMarkers.contains(first) || TerminalInputBox.markers.contains(first) {
+            rest = trimmed.dropFirst()
+            // oh-my-zsh's default theme: folder and branch come before the command.
+            if first == "➜", rest.hasPrefix("  ") {
+                rest = droppingWord(rest)
+                if rest.hasPrefix("git:(") { rest = droppingWord(rest) }
+                if rest.first == "✗" { rest = droppingWord(rest) }
+            }
+        } else if let marker = trimmed.firstIndex(where: { $0 == "$" || $0 == "%" }) {
+            rest = trimmed[trimmed.index(after: marker)...]
+        } else {
+            rest = trimmed
+        }
+        return rest.trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func droppingWord(_ text: Substring) -> Substring {
+        text.drop(while: \.isWhitespace).drop { !$0.isWhitespace }.drop(while: \.isWhitespace)
+    }
+
+    /// Where the commands on a screen are, and where the last one's output ends. Nil without text.
+    private static func commands(in lines: [String]) -> (end: Int, prompts: [Int])? {
+        // An AI tool's input box and the footer under it, or the shell prompt waiting for the next
+        // command, close the screen: neither is part of the trace.
+        let box = TerminalInputBox.find(in: lines, isShellPrompt: isPrompt)
+        var end = box?.start ?? lines.count
+        if box == nil, end > 1, isPrompt(lines[end - 1]) { end -= 1 }
+        while end > 0, lines[end - 1].isEmpty || isBarePrompt(lines[end - 1]) { end -= 1 }
+        guard end > 0 else { return nil }
+        return (end, commandLines(in: Array(lines[..<end]), box: box))
+    }
+
     /// The trace as an LLM-ready Markdown block, with a separate Errors block when the output is
     /// long enough that they'd be hard to find.
     static func markdown(for trace: TerminalTrace, appName: String, timestamp: String) -> String {
@@ -131,12 +174,17 @@ enum TerminalTraceParser {
 
     /// The buffer's lines without color codes, trailing spaces, or blank lines at either end.
     private static func cleanLines(_ buffer: String) -> [String] {
-        var lines = stripANSI(buffer)
+        let lines = stripANSI(buffer)
             .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
             .map { String($0).trimmingTrailingWhitespace() }
+        return trimmingBlankEdges(lines)
+    }
+
+    static func trimmingBlankEdges(_ lines: [String]) -> [String] {
+        var lines = lines[...]
         while lines.last?.isEmpty == true { lines.removeLast() }
         while lines.first?.isEmpty == true { lines.removeFirst() }
-        return lines
+        return Array(lines)
     }
 
     /// The lines a command or message was typed on, never an empty prompt. In an AI tool's screen

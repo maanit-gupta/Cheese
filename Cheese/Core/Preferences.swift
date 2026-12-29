@@ -37,7 +37,6 @@ enum PreferenceKey {
     static let shareMaxGigabytes = "shareMaxGigabytes"
     static let autoKillForcesStragglers = "autoKillForcesStragglers"
     static let windowFillMode = "windowFillMode"
-    static let terminalTraceScope = "terminalTraceScope"
     static let stageManagerStripInset = "stageManagerStripInset"
     /// Whether dragging another app's window to a screen edge or corner snaps it there (on unless set false).
     static let dragToEdgeSnappingEnabled = "dragToEdgeSnappingEnabled"
@@ -212,13 +211,6 @@ struct Preferences {
     /// Edge to edge by default: windows that overlap Stage Manager's strip just tuck it away, and
     /// reserving room for it left a gutter beside every filled window.
     static let defaultWindowFillMode = WindowFillMode.fullVisibleFrame
-    static let defaultTerminalTraceScope = TerminalTraceScope.lastResponse
-
-    /// What Terminal Trace copies: the last command's output, or the whole terminal.
-    var terminalTraceScope: TerminalTraceScope {
-        defaults.string(forKey: PreferenceKey.terminalTraceScope).flatMap(TerminalTraceScope.init(rawValue:))
-            ?? Self.defaultTerminalTraceScope
-    }
 
     /// How Fill to Screen sizes windows.
     var windowFillMode: WindowFillMode {

@@ -112,7 +112,7 @@ struct TerminalInputBox: Equatable, Sendable {
     }
 
     /// The line without the box's left and right edges.
-    private static func withoutSides(_ line: String) -> String {
+    static func withoutSides(_ line: String) -> String {
         var text = line.drop(while: \.isWhitespace)
         guard let first = text.first, sides.contains(first) else { return line }
         text = text.dropFirst()
@@ -121,8 +121,8 @@ struct TerminalInputBox: Equatable, Sendable {
         return String(text)
     }
 
-    private static let sides: Set<Character> = ["│", "┃", "║", "|"]
-    private static let borderCharacters = Set<Character>("─━═╌╍┄┅▔▁▀▄╭╮╰╯┌┐└┘╔╗╚╝")
+    static let sides: Set<Character> = ["│", "┃", "║", "|"]
+    static let borderCharacters = Set<Character>("─━═╌╍┄┅▔▁▀▄╭╮╰╯┌┐└┘╔╗╚╝")
     private static let tableJoints = Set<Character>("┬┴┼├┤╦╩╬╠╣")
     private static let outputBullets = Set<Character>("•●⏺⎿└├│✻")
 }

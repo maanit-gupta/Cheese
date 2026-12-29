@@ -78,7 +78,7 @@ enum Hotkey: CaseIterable, Sendable {
         case .killAllApps: "Auto-Kill: quit all open apps now"
         case .fillAllWindows: "Fill all windows to the screen"
         case .fillCurrentWindow: "Fill the current window to the screen"
-        case .terminalTrace: "Terminal Trace: copy the last response or the whole terminal"
+        case .terminalTrace: "Terminal Trace: choose a command, error or reply to copy"
         case .hush: "Hush: turn notifications off or back on"
         }
     }

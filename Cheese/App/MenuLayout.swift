@@ -76,7 +76,7 @@ enum MenuLayout {
             .action(.killAllApps),
             .separator,
             .action(.showClipboardQR),
-            // "terminalTrace" is the Copy Now action's ID, so the submenu has its own.
+            // "terminalTrace" is the Choose… action's ID, so the submenu has its own.
             .submenu(id: "terminalTraceMenu", title: "Terminal Trace", symbol: "terminal", children: [
                 .action(.terminalTrace),
                 .separator,

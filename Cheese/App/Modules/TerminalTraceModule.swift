@@ -1,6 +1,7 @@
 import Foundation
 
-/// Terminal Trace: copy the active terminal's last response, or everything in it, ready to paste.
+/// Terminal Trace: pick a command, error or reply from the terminal or an AI tool's session and copy it,
+/// or copy the terminal's last response or everything in it straight away.
 @MainActor
 final class TerminalTraceModule: CheeseModule {
     let id = ModuleID.terminalTrace
@@ -13,20 +14,17 @@ final class TerminalTraceModule: CheeseModule {
     var actions: [CheeseAction] {
         [
             CheeseAction(
-                id: .terminalTrace, title: "Terminal Trace", symbol: "terminal", module: id,
-                paletteTitle: "Copy: Terminal Trace", menuTitle: "Copy Now", shortcut: .terminalTrace
+                id: .terminalTrace, title: "Terminal Trace…", symbol: "terminal", module: id,
+                paletteTitle: "Copy: Terminal Trace…", menuTitle: "Choose…", shortcut: .terminalTrace
             ) { [weak self] context in
-                self?.service.copyTrace(previousApp: context.previousApp, scope: Preferences().terminalTraceScope)
+                self?.service.togglePicker(previousApp: context.previousApp)
             },
         ] + TerminalTraceScope.allCases.map { scope in
-            // Picking a scope makes it the hotkey's choice and copies with it straight away.
             CheeseAction(
                 id: .terminalTraceScope(scope), title: "Terminal Trace: \(scope.title)",
                 symbol: scope.symbol, module: id,
-                paletteTitle: "Copy: Terminal Trace (\(scope.title))", menuTitle: scope.title,
-                isChecked: { Preferences().terminalTraceScope == scope }
+                paletteTitle: "Copy: Terminal Trace (\(scope.title))", menuTitle: scope.title
             ) { [weak self] context in
-                UserDefaults.standard.set(scope.rawValue, forKey: PreferenceKey.terminalTraceScope)
                 self?.service.copyTrace(previousApp: context.previousApp, scope: scope)
             }
         }
@@ -34,5 +32,8 @@ final class TerminalTraceModule: CheeseModule {
 
     // Nothing runs until the user asks for a trace.
     func start() {}
-    func stop() {}
+
+    func stop() {
+        service.closePicker()
+    }
 }

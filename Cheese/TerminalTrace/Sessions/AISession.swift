@@ -40,7 +40,7 @@ enum AITool: String, CaseIterable, Sendable {
 }
 
 /// One conversation with an AI tool, as its session file describes it.
-struct AISession: Identifiable, Equatable, Sendable {
+struct AISession: Identifiable, Hashable, Sendable {
     let tool: AITool
     let file: URL
     /// The folder the tool was started in. Nil when its files don't say.

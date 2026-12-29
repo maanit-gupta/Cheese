@@ -99,7 +99,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Sendable {
         case .shelf: "A floating shelf to park files, images and text while you drag."
         case .share: "Send files and text to phones and computers nearby, LocalSend-compatible."
         case .appSweep: "Quit every open app in one go, keeping the ones you shield."
-        case .terminalTrace: "Copy the terminal's last response, or everything in it, without scrolling."
+        case .terminalTrace: "Pick a command, error or reply from your terminal or AI tool, and copy it exactly."
         case .hush: "Keep notifications off the screen while you share it, or for as long as you like."
         case .sweep: "Lock the keyboard and trackpad for a moment while you clean the screen."
         }

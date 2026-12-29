@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where Terminal Trace starts reading.
-enum TraceSource: Equatable, Sendable {
+enum TraceSource: Hashable, Sendable {
     case session(AISession)
     /// The terminal's own text.
     case terminal

@@ -86,6 +86,15 @@ enum TerminalApp: String, CaseIterable, Sendable {
         }
     }
 
+    /// AppleScript that returns how many columns the front tab has, to join lines the terminal wrapped.
+    var columnsScript: String? {
+        switch self {
+        case .terminal: #"tell application id "com.apple.Terminal" to return number of columns of selected tab of front window"#
+        case .iTerm: #"tell application id "com.googlecode.iterm2" to return columns of current session of current window"#
+        default: nil
+        }
+    }
+
     /// The terminal to read: the app the user was just in if it's a terminal, otherwise the first
     /// running one in `allCases` order.
     static func choose(frontmost: String?, running: [String]) -> TerminalApp? {

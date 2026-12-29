@@ -113,6 +113,15 @@ struct ActionCatalogueTests {
         #expect(Set(shortcuts) == Set(Hotkey.allCases.map(\.name)))
     }
 
+    @Test func terminalTraceItemsHaveNoCheckmarks() throws {
+        let choose = try #require(action(.terminalTrace))
+        #expect(choose.menuTitle == "Choose…" && choose.shortcut == .terminalTrace)
+        for scope in TerminalTraceScope.allCases {
+            let copy = try #require(action(.terminalTraceScope(scope)))
+            #expect(copy.menuTitle == scope.title && copy.isChecked == nil)
+        }
+    }
+
     @Test func shiftFullScreenVariantRunsFullScreenCapture() {
         #expect(action(.captureFullScreen)?.hiddenShortcuts == [.captureFullScreenEditor])
         let others = actions.filter { $0.id != .captureFullScreen }
@@ -387,6 +396,23 @@ struct MenuLayoutTests {
         #expect(titles(submenu("Tools", in: withQR) ?? []) == ["showClipboardQR", "—", "Mode▸"])
         let noSweep = MenuLayout.visible(MenuLayout.standard) { $0 != .sweep }
         #expect(!titles(submenu("Tools", in: noSweep) ?? []).contains("Mode▸"))
+    }
+
+    @Test func terminalTraceOpensThePickerAndKeepsTheInstantCopies() throws {
+        let tools = submenu("Tools", in: MenuLayout.visible(MenuLayout.standard) { _ in true }) ?? []
+        #expect(titles(submenu("Terminal Trace", in: tools) ?? []) == [
+            "terminalTrace", "—", "terminalTraceScope.lastResponse", "terminalTraceScope.everything",
+        ])
+        // A menu customized when the first item was still "Copy Now".
+        let saved = MenuCustomization(
+            preset: .custom,
+            order: ["terminalTraceMenu": ["terminalTraceScope.everything", "terminalTrace", "terminalTraceScope.lastResponse"]],
+            hidden: ["terminalTraceScope.lastResponse"]
+        )
+        let custom = MenuLayout.visible(MenuLayout.customized(MenuLayout.standard, with: saved)) { _ in true }
+        #expect(MenuLayout.actionIDs(in: submenu("Terminal Trace", in: submenu("Tools", in: custom) ?? []) ?? []) == [
+            .terminalTraceScope(.everything), .terminalTrace,
+        ])
     }
 
     @Test func caffeinateHasOneListOfLengthsAndTheLidToggle() {

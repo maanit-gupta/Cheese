@@ -63,6 +63,16 @@ struct PanelSnapshotTests {
         let choice = RecordingChoice(url: full, spaceSaver: small)
         try render(RecordingChoiceBar(choice: choice) { _ in }.frame(width: 720), as: "recording-choice", in: folder)
 
+        // The Terminal Trace picker, on a made-up session, then where the terminal can't be read.
+        let trace = TracePickerModel()
+        let blocked = TracePickerModel()
+        trace.open(with: SnapshotTraceReader(automatic: .session(SnapshotTraceReader.session)))
+        blocked.open(with: SnapshotTraceReader(automatic: .terminal))
+        while trace.phase == .loading || blocked.phase == .loading { try await Task.sleep(for: .milliseconds(5)) }
+        let traceActions = TracePickerPanel.Actions(openAccessibility: {}, openAutomationSettings: {}, copyEditorSetting: { _ in })
+        try render(TracePickerView(model: trace, actions: traceActions), as: "trace-picker", in: folder)
+        try render(TracePickerView(model: blocked, actions: traceActions), as: "trace-picker-blocked", in: folder)
+
         // Show Clipboard as QR, sharing a file over a link.
         let qr = QRPanelModel()
         let link = try #require(URL(string: "http://192.168.1.42:54812/3f9a2c0011223344556677889900aabb"))
@@ -115,6 +125,27 @@ struct PanelSnapshotTests {
             let data = try #require(rep.representation(using: .png, properties: [:]))
             try data.write(to: folder.appending(path: "\(name)-\(scheme == .light ? "light" : "dark").png"))
         }
+    }
+}
+
+private struct SnapshotTraceReader: TracePickerReading {
+    static let session = AISession(tool: .claudeCode, file: URL(filePath: "/made-up/a.jsonl"), projectFolder: "/made-up/Cheese", lastActivity: .now)
+    let automatic: TraceSource
+    var host: TerminalApp? { .vsCode }
+
+    func sessions() async -> [AISession] { [Self.session] }
+    func automaticSource(among sessions: [AISession]) -> TraceSource { automatic }
+    func readTerminal() async -> TerminalReading {
+        .needsEditorSetting(.vsCode, setting: TerminalApp.vsCode.accessibilitySetting ?? "")
+    }
+
+    func items(in session: AISession) async throws -> [SessionItem] {
+        [
+            SessionItem(kind: .command, time: .now.addingTimeInterval(-90), text: "swift build \\\n  --configuration release \\\n  --arch arm64"),
+            SessionItem(kind: .reply, time: .now.addingTimeInterval(-120), text: "The build fails because `Cheddar` is missing."),
+            SessionItem(kind: .error, time: .now.addingTimeInterval(-130), text: "error: cannot find 'Cheddar' in scope"),
+            SessionItem(kind: .code, time: .now.addingTimeInterval(-140), text: "struct Cheddar {\n    let age: Int\n}"),
+        ]
     }
 }
 
