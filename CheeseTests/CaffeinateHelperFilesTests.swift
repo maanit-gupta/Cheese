@@ -18,9 +18,10 @@ struct CaffeinateHelperFilesTests {
         let box = try Sandbox(lid: Self.lidShut)
         try box.writeRequest("\(pid) 0 0")
         let helper = try box.start()
-        try await box.waitFor { $0.contains("-a disablesleep 1") }
+        // The status comes last, a moment after the command and the marker.
+        try await box.waitFor { _ in box.status == "active" }
+        #expect(box.commands == ["-a disablesleep 1"])
         #expect(box.isOwned)
-        #expect(box.status == "active")
         #expect(helper.isRunning)
 
         try box.removeRequest()

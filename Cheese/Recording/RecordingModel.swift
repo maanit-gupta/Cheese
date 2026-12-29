@@ -1,5 +1,4 @@
 import CoreGraphics
-import CoreMedia
 import Foundation
 
 /// What a recording is saved as.
@@ -91,11 +90,9 @@ struct GIFPlan: Equatable, Sendable {
 
 /// The stream settings for recording `region` of a display. Pure.
 struct RecordingPlan: Equatable, Sendable {
-    static let framesPerSecond: Int32 = 60
-
     /// The region within its display, in points from the display's top-left corner.
     let sourceRect: CGRect
-    /// Output size in pixels: Retina resolution, rounded to even numbers for H.264.
+    /// Output size in pixels: Retina resolution, rounded to even numbers for the encoder.
     let pixelWidth: Int
     let pixelHeight: Int
 
@@ -107,8 +104,6 @@ struct RecordingPlan: Equatable, Sendable {
         pixelWidth = Self.even(local.width * scale)
         pixelHeight = Self.even(local.height * scale)
     }
-
-    var minimumFrameInterval: CMTime { CMTime(value: 1, timescale: Self.framesPerSecond) }
 
     private static func even(_ value: CGFloat) -> Int {
         max(Int((value / 2).rounded(.down)) * 2, 2)
@@ -161,6 +156,6 @@ enum RecordingPhase: Equatable, Sendable {
     case countdown(Int)
     case recording
     case paused
-    /// Joining the parts and saving, or making the GIF.
+    /// Finishing the files and saving, or making the GIF.
     case finishing
 }

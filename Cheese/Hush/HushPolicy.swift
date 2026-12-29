@@ -88,6 +88,11 @@ struct HushPolicy: Equatable, Sendable {
         }
     }
 
+    /// Someone may be watching the screen: it's shared, or was moments ago. True even while snoozed.
+    func isSharingOrInGrace(at now: Date) -> Bool {
+        sharing != nil || isInGrace(at: now)
+    }
+
     private func isInGrace(at now: Date) -> Bool {
         guard let lastSharingSeen else { return false }
         return now < lastSharingSeen.addingTimeInterval(Self.grace)
@@ -97,7 +102,7 @@ struct HushPolicy: Equatable, Sendable {
     /// current share is over.
     mutating func turnOff(at now: Date) {
         manual = nil
-        if sharing != nil || isInGrace(at: now) {
+        if isSharingOrInGrace(at: now) {
             snoozedUntilSharingEnds = true
         }
     }

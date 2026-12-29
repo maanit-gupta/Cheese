@@ -49,6 +49,14 @@ struct NativeFallbackTests {
         #expect(Array(arguments.dropFirst()) == ["--headless", "--norestore", "--convert-to", "pdf", "--outdir", "/tmp/out/", "/tmp/Report.docx"])
     }
 
+    /// An inherited open pipe left `shortcuts run` waiting for input forever.
+    @Test func processesGetNoInput() async throws {
+        let process = ProcessRunner.process(URL(filePath: "/bin/cat"), arguments: ["-"])
+        #expect(process.standardInput as? FileHandle === FileHandle.nullDevice)
+        #expect(process.arguments == ["-"])
+        #expect(try await ProcessRunner.run(URL(filePath: "/bin/cat"), arguments: [], timeout: .seconds(5), name: "cat") == 0)
+    }
+
     @Test func processesAreStoppedAtTheTimeLimit() async throws {
         #expect(try await ProcessRunner.run(URL(filePath: "/usr/bin/true"), arguments: [], timeout: .seconds(5), name: "true") == 0)
         await #expect(throws: FileToolError.message("sleep took too long, so it was stopped.")) {

@@ -102,7 +102,7 @@ node scripts/phone-page-webkit.mjs $D
 
 ## A real screen recording
 
-`RecordingLiveTests` records three seconds of the main display through ScreenCaptureKit (with a pause in the middle), checks the joined movie has one video and one system-audio track, then makes a GIF from it. It needs Screen Recording for the test host:
+`RecordingLiveTests` records three seconds of the main display through ScreenCaptureKit (with a pause in the middle), checks that the Full quality movie has one video and one system-audio track and that the Space Saver one is just as long, then makes a GIF. It needs Screen Recording for the test host:
 
 ```sh
 TEST_RUNNER_RECORDING_LIVE=1 xcodebuild -project Cheese.xcodeproj -scheme Cheese -destination 'platform=macOS' \

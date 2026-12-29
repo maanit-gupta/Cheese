@@ -69,11 +69,10 @@ final class ScreenShareDetector: ShareDetecting {
            session["CGSSessionScreenIsShared"] as? Bool == true {
             return true
         }
-        return isRunning(anyOf: ["screensharingd", "ScreensharingAge"])
+        return isScreenSharingProcessRunning()
     }
 
-    /// Whether a process with one of these names runs. `proc_name` cuts names to 16 characters.
-    private static func isRunning(anyOf names: Set<String>) -> Bool {
+    private static func isScreenSharingProcessRunning() -> Bool {
         let capacity = proc_listallpids(nil, 0)
         guard capacity > 0 else { return false }
         var pids = [pid_t](repeating: 0, count: Int(capacity) + 32)
@@ -86,7 +85,7 @@ final class ScreenShareDetector: ShareDetecting {
             let length = proc_name(pid, &name, UInt32(name.count))
             guard length > 0 else { continue }
             let processName = String(decoding: name.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
-            if names.contains(processName) {
+            if ShareSignals.isScreenSharingProcess(processName) {
                 return true
             }
         }

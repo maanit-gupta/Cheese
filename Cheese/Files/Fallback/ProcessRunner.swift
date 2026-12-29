@@ -26,6 +26,18 @@ enum ProcessRunner {
         }
     }
 
+    /// A tool ready to run with nothing attached. Some tools (`shortcuts`) wait for input that never
+    /// comes when they inherit an open pipe.
+    static func process(_ executable: URL, arguments: [String]) -> Process {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        return process
+    }
+
     /// Returns the exit status. Throws when the tool can't start or runs past `timeout`.
     static func run(_ executable: URL, arguments: [String], timeout: Duration, name: String) async throws -> Int32 {
         let watch = Watch()
@@ -38,11 +50,7 @@ enum ProcessRunner {
 
         let status: Int32 = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let process = Process()
-                process.executableURL = executable
-                process.arguments = arguments
-                process.standardOutput = FileHandle.nullDevice
-                process.standardError = FileHandle.nullDevice
+                let process = process(executable, arguments: arguments)
                 process.terminationHandler = { finished in
                     watch.state.withLock { $0.finished = true }
                     continuation.resume(returning: finished.terminationStatus)

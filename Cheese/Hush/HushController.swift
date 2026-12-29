@@ -43,6 +43,17 @@ final class HushController {
     /// The On shortcut found a Focus already on, so Hush leaves it on afterwards.
     @ObservationIgnored private var leavesFocusOn = false
     @ObservationIgnored private var failedAt: Date?
+    /// Focus couldn't be turned off, so notifications are still held back.
+    private(set) var restoreFailed = false
+    @ObservationIgnored private var restoreFailedAt: Date?
+    /// The user has been told (or is about to be) that notifications are still held back.
+    @ObservationIgnored private var warnedAboutRestore = false
+    /// Once per launch, so it outlives switching the module off and on.
+    @ObservationIgnored private var warnedAboutHushing = false
+    /// Messages waiting until nobody else can see the screen.
+    @ObservationIgnored private var owesHushWarning = false
+    @ObservationIgnored private var owesRestoreWarning = false
+    @ObservationIgnored private var warningsHeldUntil: Date?
     @ObservationIgnored private var loop: Task<Void, Never>?
 
     init(
@@ -87,6 +98,8 @@ final class HushController {
         case .grace:
             return "Sharing ended · notifications back shortly"
         case nil:
+            if restoreFailed { return "Couldn't turn notifications back on" }
+            if isEngaged { return "Turning notifications back on…" }
             if lastError != nil { return "Hush isn't set up" }
             return policy.automatic ? "Notifications on · hushes while you share" : "Notifications on"
         }
@@ -97,12 +110,6 @@ final class HushController {
     func start() {
         guard !isRunning else { return }
         isRunning = true
-        // Cheese quit or crashed with Focus on: turn it back off.
-        if defaults.bool(forKey: PreferenceKey.hushEngagedByCheese) {
-            defaults.removeObject(forKey: PreferenceKey.hushEngagedByCheese)
-            Logger.hush.notice("Turning off the Focus a previous run left on")
-            Task { [switcher] in _ = await switcher.turnOff() }
-        }
         loop = Task { [weak self, pollInterval] in
             while !Task.isCancelled {
                 self?.poll()
@@ -111,18 +118,25 @@ final class HushController {
         }
     }
 
-    /// Module off or Cheese quitting: notifications come back before this returns.
+    /// Module off or Cheese quitting: notifications come back before this returns. If they can't,
+    /// the flag stays so the next start tries again.
     func stop() {
         guard isRunning else { return }
         isRunning = false
         loop?.cancel()
         loop = nil
-        if isEngaged, !leavesFocusOn {
-            switcher.turnOffNow()
+        if focusIsOurs {
+            if switcher.turnOffNow() {
+                focusIsOurs = false
+            } else {
+                Logger.hush.error("Couldn't turn Focus off while stopping; trying again at the next start")
+            }
         }
         isEngaged = false
         leavesFocusOn = false
-        defaults.removeObject(forKey: PreferenceKey.hushEngagedByCheese)
+        clearRestoreFailure()
+        owesHushWarning = false
+        warningsHeldUntil = nil
         let automatic = policy.automatic
         policy = HushPolicy()
         policy.automatic = automatic
@@ -141,6 +155,9 @@ final class HushController {
     /// Notifications back now; an automatic Hush stays off until the current share ends.
     func turnOff() {
         policy.turnOff(at: now())
+        // Asked for by hand: try at once, and say so if it fails again.
+        restoreFailedAt = nil
+        warnedAboutRestore = false
         evaluate()
     }
 
@@ -181,15 +198,34 @@ final class HushController {
         }
         onChange?()
         applyIfNeeded()
+        showOwedWarnings()
     }
 
     private func applyIfNeeded() {
         guard isRunning, !isSwitching else { return }
-        let wanted = policy.shouldHush(at: now())
-        guard wanted != isEngaged else { return }
-        if wanted, policy.manual == nil, let failedAt, now().timeIntervalSince(failedAt) < Self.retryDelay {
+        if !isEngaged, focusIsOurs {
+            // Cheese quit or crashed with Focus on: turn it back off before anything else.
+            Logger.hush.notice("Turning off the Focus a previous run left on")
+            isEngaged = true
+            beginSwitch(on: false)
             return
         }
+        let wanted = policy.shouldHush(at: now())
+        if wanted, isEngaged {
+            // Hushed again before Focus could be turned off: that failure no longer matters.
+            clearRestoreFailure()
+        }
+        guard wanted != isEngaged else { return }
+        if wanted, policy.manual == nil, isTooSoon(after: failedAt) { return }
+        if !wanted, isTooSoon(after: restoreFailedAt) { return }
+        beginSwitch(on: wanted)
+    }
+
+    private func isTooSoon(after failure: Date?) -> Bool {
+        failure.map { now().timeIntervalSince($0) < Self.retryDelay } ?? false
+    }
+
+    private func beginSwitch(on wanted: Bool) {
         isSwitching = true
         onChange?()
         Task { await self.switchFocus(on: wanted) }
@@ -203,13 +239,15 @@ final class HushController {
                 leavesFocusOn = focusWasAlreadyOn
                 failedAt = nil
                 lastError = nil
-                defaults.set(!focusWasAlreadyOn, forKey: PreferenceKey.hushEngagedByCheese)
+                owesHushWarning = false
+                focusIsOurs = !focusWasAlreadyOn
                 Logger.hush.notice("Focus on\(focusWasAlreadyOn ? " (it already was)" : "")")
                 if !isRunning, !focusWasAlreadyOn {
                     // Switched off while Shortcuts ran.
-                    _ = await switcher.turnOff()
+                    if await switcher.turnOff() {
+                        focusIsOurs = false
+                    }
                     isEngaged = false
-                    defaults.removeObject(forKey: PreferenceKey.hushEngagedByCheese)
                 }
             case let .failed(message):
                 failedAt = now()
@@ -221,20 +259,87 @@ final class HushController {
                     showToast("Set up Hush first", "bell.slash", CheeseToast.Action(title: "Set Up…") { [openSettings] in
                         openSettings()
                     })
+                } else if isRunning, !warnedAboutHushing {
+                    // Never during the share, where everyone would see it.
+                    warnedAboutHushing = true
+                    owesHushWarning = true
                 }
             }
         } else {
-            if !leavesFocusOn {
-                _ = await switcher.turnOff()
+            var worked = leavesFocusOn
+            if !worked {
+                worked = await switcher.turnOff()
             }
-            isEngaged = false
-            leavesFocusOn = false
-            defaults.removeObject(forKey: PreferenceKey.hushEngagedByCheese)
-            Logger.hush.notice("Notifications back on")
+            if worked {
+                isEngaged = false
+                leavesFocusOn = false
+                focusIsOurs = false
+                lastError = nil
+                clearRestoreFailure()
+                Logger.hush.notice("Notifications back on")
+            } else if isRunning {
+                noteRestoreFailure()
+                if !warnedAboutRestore {
+                    warnedAboutRestore = true
+                    owesRestoreWarning = true
+                }
+            }
         }
         isSwitching = false
         onChange?()
         applyIfNeeded()
+        showOwedWarnings()
+    }
+
+    /// Cheese turned Focus on and hasn't turned it off yet. Stored, so a later launch can.
+    private var focusIsOurs: Bool {
+        get { defaults.bool(forKey: PreferenceKey.hushEngagedByCheese) }
+        set {
+            if newValue {
+                defaults.set(true, forKey: PreferenceKey.hushEngagedByCheese)
+            } else {
+                defaults.removeObject(forKey: PreferenceKey.hushEngagedByCheese)
+            }
+        }
+    }
+
+    private func noteRestoreFailure() {
+        restoreFailed = true
+        restoreFailedAt = now()
+        lastError = "The “\(HushShortcuts.off)” shortcut didn't run. Check it in Settings → Hush."
+        Logger.hush.error("Couldn't turn Focus off")
+    }
+
+    private func clearRestoreFailure() {
+        if restoreFailed {
+            restoreFailed = false
+            lastError = nil
+        }
+        restoreFailedAt = nil
+        warnedAboutRestore = false
+        owesRestoreWarning = false
+    }
+
+    /// Shows what went wrong once sharing and its grace are over. Looks at the screen itself too,
+    /// because the policy isn't told about shares while automatic Hush is off.
+    private func showOwedWarnings() {
+        guard isRunning, owesHushWarning || owesRestoreWarning else { return }
+        if isCheeseRecording || detector.detect() != nil {
+            warningsHeldUntil = now().addingTimeInterval(HushPolicy.grace)
+            return
+        }
+        guard !policy.isSharingOrInGrace(at: now()) else { return }
+        if let warningsHeldUntil, now() < warningsHeldUntil { return }
+        warningsHeldUntil = nil
+        let setUp = CheeseToast.Action(title: "Set Up…") { [openSettings] in openSettings() }
+        // Notifications still being off matters more, and only one toast shows at a time.
+        if owesRestoreWarning {
+            owesRestoreWarning = false
+            showToast("Couldn't turn notifications back on", "bell.slash", setUp)
+        } else {
+            owesHushWarning = false
+            showToast("Hush couldn't hold back notifications", "bell.slash", setUp)
+        }
     }
 
     // MARK: Setup
@@ -245,8 +350,26 @@ final class HushController {
         setup = missing.isEmpty ? .ready : .missing(missing)
         if missing.isEmpty {
             failedAt = nil
+            restoreFailedAt = nil
             lastError = nil
         }
+    }
+
+    /// Test while Focus is stuck on: only Off is worth trying.
+    private func retryRestore() async -> String {
+        isSwitching = true
+        let worked = await switcher.turnOff()
+        if worked {
+            isEngaged = false
+            focusIsOurs = false
+            clearRestoreFailure()
+        } else {
+            noteRestoreFailure()
+        }
+        isSwitching = false
+        onChange?()
+        applyIfNeeded()
+        return worked ? "Works: notifications are back on." : "“\(HushShortcuts.off)” still didn't run, so notifications are still held back."
     }
 
     /// Settings' Test button: both shortcuts exist, and On then Off run.
@@ -258,11 +381,26 @@ final class HushController {
             }
             return "Couldn't read your shortcuts."
         }
+        if restoreFailed, !isSwitching {
+            return await retryRestore()
+        }
         guard !isEngaged, !isSwitching else { return "Both shortcuts are set up." }
+        // Keeps the regular checks from switching Focus at the same time.
+        isSwitching = true
+        defer {
+            isSwitching = false
+            onChange?()
+            applyIfNeeded()
+        }
         switch await switcher.turnOn() {
         case let .on(focusWasAlreadyOn):
-            if !focusWasAlreadyOn {
-                _ = await switcher.turnOff()
+            if !focusWasAlreadyOn, await !switcher.turnOff() {
+                // Focus is on because of the test, so it's Hush's to turn off when it can.
+                focusIsOurs = true
+                noteRestoreFailure()
+                isEngaged = isRunning
+                warnedAboutRestore = true
+                return "Focus turned on, but “\(HushShortcuts.off)” didn't turn it off. Fix that shortcut, then turn Do Not Disturb off in Control Center."
             }
             return "Works: Focus turned on and back off."
         case let .failed(message):

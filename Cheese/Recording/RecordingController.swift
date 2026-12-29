@@ -76,12 +76,14 @@ final class RecordingController {
     @ObservationIgnored private var request: RecordingRequest?
     /// `recordingChanged(true)` went out and its `false` hasn't yet.
     @ObservationIgnored private var hasAnnounced = false
+    /// The recorder gave up before the phase was `recording`; handled once it is.
+    @ObservationIgnored private var wasInterrupted = false
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
 
     init(
         services: Services,
-        recorder: any ScreenRecording = SCKScreenRecorder(),
+        recorder: any ScreenRecording = DualScreenRecorder(),
         presenter: any RecordingPresenting = SystemRecordingPresenter(),
         defaults: UserDefaults = .standard,
         now: @escaping @MainActor () -> Date = { .now },
@@ -93,6 +95,7 @@ final class RecordingController {
         self.defaults = defaults
         self.now = now
         self.countdownStep = countdownStep
+        recorder.onInterrupted = { [weak self] in self?.recordingInterrupted() }
         bar.onRecord = { [weak self] in self?.record() }
         bar.onCancel = { [weak self] in self?.cancelSetup() }
         bar.onOptionsChange = { [weak self] in self?.optionsChanged(to: $0) }
@@ -211,9 +214,11 @@ final class RecordingController {
             includedWindowIDs: presenter.includedWindowIDs + services.drawWindowIDs(),
             systemAudio: options.format == .mp4 && options.systemAudio,
             microphone: options.format == .mp4 && options.microphone,
-            microphoneID: options.microphoneID
+            microphoneID: options.microphoneID,
+            spaceSaver: options.format == .mp4
         )
         self.request = request
+        wasInterrupted = false
         do {
             try await recorder.start(request)
         } catch {
@@ -228,6 +233,9 @@ final class RecordingController {
         presenter.showRecordingChrome(bar, region: target.region, showsBorder: !target.isFullScreen)
         announce(true)
         startTicking()
+        if wasInterrupted {
+            await stop()
+        }
     }
 
     // MARK: While recording
@@ -260,6 +268,7 @@ final class RecordingController {
     func restart() async {
         guard isRecording, let request else { return }
         await recorder.discard()
+        wasInterrupted = false
         do {
             try await recorder.start(request)
         } catch {
@@ -294,7 +303,8 @@ final class RecordingController {
         announce(false)
         request = nil
         do {
-            let movie = try await recorder.stop()
+            // Saving also removes the Space Saver version with the temporary folder.
+            let movie = try await recorder.stop().full
             if format == .gif {
                 services.showToast("Making GIF…", "photo.stack", nil)
             }
@@ -313,6 +323,13 @@ final class RecordingController {
             tearDown()
             services.showToast("Couldn't save the recording: \(error.localizedDescription)", "exclamationmark.triangle.fill", nil)
         }
+    }
+
+    /// Nothing more can be recorded: save what there is.
+    private func recordingInterrupted() {
+        wasInterrupted = true
+        Logger.recording.notice("Recording interrupted; saving what was recorded")
+        _ = stopIfRecording()
     }
 
     /// The hotkeys and the menu bar timer stop a recording that's running.

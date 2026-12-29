@@ -6,7 +6,7 @@
 // then `sips -z` the first into each size in Cheese/Resources/Assets.xcassets/AppIcon.appiconset.
 //
 // logo.png is 1024 px artwork whose rounded tile already sits on Apple's macOS icon grid (an
-// 824 px body centred on the canvas) but on a white backdrop. This clips the artwork to the tile's
+// 824 px body centred on the canvas) on a plain backdrop. This clips the artwork to the tile's
 // continuous-corner outline, so the backdrop and its baked shadow become transparent. `--tight`
 // crops to the tile itself (no grid margin), for favicons and touch icons that are shown small.
 // The body rect and corner radius were measured from the current logo.png; re-measure if it changes.
@@ -26,7 +26,7 @@ guard arguments.count == 2 else {
 let canvasSize = 1024
 let body = CGRect(x: 100, y: 100, width: 824, height: 824)
 let cornerRadius: CGFloat = 180
-// Pulled in a little so the white backdrop doesn't fringe the anti-aliased edge.
+// Pulled in a little so the backdrop doesn't fringe the anti-aliased edge.
 let fringeInset: CGFloat = 1.5
 
 guard

@@ -49,6 +49,12 @@ struct ShareSignals: Sendable {
         return nil
     }
 
+    /// Whether a process name is one macOS runs only while someone views this Mac. `proc_name` gives
+    /// full names on current macOS; the short form is for older versions that cut them to 16 characters.
+    static func isScreenSharingProcess(_ name: String) -> Bool {
+        ["screensharingd", "ScreensharingAgent", "ScreensharingAge"].contains(name)
+    }
+
     /// The rules bundled with Cheese.
     static func bundledRules(in bundle: Bundle = .main) -> [ShareIndicatorRule] {
         guard let url = bundle.url(forResource: "ShareIndicators", withExtension: "json"),

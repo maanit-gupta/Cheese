@@ -36,7 +36,8 @@ protocol FocusSwitching: AnyObject {
     func turnOn() async -> FocusSwitchResult
     func turnOff() async -> Bool
     /// Turns Focus off before returning, for quitting, waiting a few seconds at most.
-    func turnOffNow()
+    /// Returns whether it worked.
+    func turnOffNow() -> Bool
     /// Shortcuts that aren't set up yet.
     func missingShortcuts() async -> [String]
 }
@@ -78,16 +79,13 @@ final class ShortcutsFocusSwitcher: FocusSwitching {
         }
     }
 
-    func turnOffNow() {
-        let process = Process()
-        process.executableURL = HushShortcuts.tool
-        process.arguments = ["run", HushShortcuts.off]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+    func turnOffNow() -> Bool {
+        let process = ProcessRunner.process(HushShortcuts.tool, arguments: ["run", HushShortcuts.off])
         do {
             try process.run()
         } catch {
-            return
+            Logger.hush.error("Couldn't run \(HushShortcuts.off): \(error.localizedDescription)")
+            return false
         }
         let deadline = Date().addingTimeInterval(3)
         while process.isRunning, Date() < deadline {
@@ -95,17 +93,16 @@ final class ShortcutsFocusSwitcher: FocusSwitching {
         }
         if process.isRunning {
             process.terminate()
+            return false
         }
+        return process.terminationStatus == 0
     }
 
     func missingShortcuts() async -> [String] {
         let list = await Task.detached { () -> String? in
-            let process = Process()
-            process.executableURL = HushShortcuts.tool
-            process.arguments = ["list"]
+            let process = ProcessRunner.process(HushShortcuts.tool, arguments: ["list"])
             let pipe = Pipe()
             process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
             do {
                 try process.run()
             } catch {

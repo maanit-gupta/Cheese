@@ -6,6 +6,7 @@ import Testing
 @MainActor
 final class FakeFocusSwitcher: FocusSwitching {
     var onResult = FocusSwitchResult.on(focusWasAlreadyOn: false)
+    var offWorks = true
     var missing: [String] = []
     private(set) var onCount = 0
     private(set) var offCount = 0
@@ -18,11 +19,12 @@ final class FakeFocusSwitcher: FocusSwitching {
 
     func turnOff() async -> Bool {
         offCount += 1
-        return true
+        return offWorks
     }
 
-    func turnOffNow() {
+    func turnOffNow() -> Bool {
         offNowCount += 1
+        return offWorks
     }
 
     func missingShortcuts() async -> [String] {
@@ -155,6 +157,15 @@ struct ShareSignalsTests {
         #expect(source([window("us.zoom.xos", "")]) == nil)
     }
 
+    @Test func screenSharingProcessesMatchByFullOrCutName() {
+        #expect(ShareSignals.isScreenSharingProcess("ScreensharingAgent"))
+        #expect(ShareSignals.isScreenSharingProcess("ScreensharingAge"))
+        #expect(ShareSignals.isScreenSharingProcess("screensharingd"))
+        #expect(!ShareSignals.isScreenSharingProcess("Screen Sharing"))
+        #expect(!ShareSignals.isScreenSharingProcess("ScreensharingAgentHelper"))
+        #expect(!ShareSignals.isScreenSharingProcess(""))
+    }
+
     @Test func remoteThenMirroringComeFirst() {
         let zoom = window("us.zoom.xos", "zoom share toolbar window")
         #expect(source([zoom], mirroring: true, remote: true) == .remote)
@@ -189,6 +200,8 @@ struct HushControllerTests {
 
     final class Toasts {
         var messages: [String] = []
+        var actions: [CheeseToast.Action?] = []
+        var settingsOpened = 0
     }
 
     init() {
@@ -200,7 +213,11 @@ struct HushControllerTests {
         controller = HushController(
             switcher: switcher, detector: detector, defaults: defaults,
             now: { clock.now },
-            showToast: { message, _, _ in toasts.messages.append(message) },
+            showToast: { message, _, action in
+                toasts.messages.append(message)
+                toasts.actions.append(action)
+            },
+            openSettings: { toasts.settingsOpened += 1 },
             pollInterval: .seconds(3600)
         )
     }
@@ -322,11 +339,152 @@ struct HushControllerTests {
     @Test func aCrashLeftoverIsTurnedOffAtStart() async {
         defaults.set(true, forKey: PreferenceKey.hushEngagedByCheese)
         controller.start()
-        for _ in 0..<100 where switcher.offCount == 0 {
-            try? await Task.sleep(for: .milliseconds(2))
+        controller.poll()
+        await settle()
+        #expect(switcher.offCount == 1)
+        #expect(!controller.isEngaged)
+        #expect(!defaults.bool(forKey: PreferenceKey.hushEngagedByCheese))
+    }
+
+    @Test func aCrashLeftoverThatCantBeTurnedOffIsKeptAndRetried() async {
+        defaults.set(true, forKey: PreferenceKey.hushEngagedByCheese)
+        switcher.offWorks = false
+        controller.start()
+        controller.poll()
+        await settle()
+        #expect(switcher.offCount == 1)
+        #expect(defaults.bool(forKey: PreferenceKey.hushEngagedByCheese))
+        #expect(toasts.messages == ["Couldn't turn notifications back on"])
+
+        switcher.offWorks = true
+        clock.advance(HushController.retryDelay)
+        controller.poll()
+        await settle()
+        #expect(switcher.offCount == 2)
+        #expect(!defaults.bool(forKey: PreferenceKey.hushEngagedByCheese))
+        #expect(controller.statusText == "Notifications on · hushes while you share")
+    }
+
+    @Test func failedAutomaticHushSaysSoOnceAfterSharingAndItsGrace() async {
+        switcher.onResult = .failed("nope")
+        controller.start()
+        for share in 0..<2 {
+            let shown = share == 0 ? [] : ["Hush couldn't hold back notifications"]
+            detector.source = .app("Zoom")
+            controller.poll()
+            await settle()
+            clock.advance(HushController.retryDelay)
+            controller.poll()
+            await settle()
+            detector.source = nil
+            clock.advance(29)
+            controller.poll()
+            await settle()
+            #expect(toasts.messages == shown)
+            clock.advance(2)
+            controller.poll()
+            await settle()
+            #expect(toasts.messages == ["Hush couldn't hold back notifications"])
         }
+        #expect(toasts.actions.first??.title == "Set Up…")
+        toasts.actions.first??.perform()
+        #expect(toasts.settingsOpened == 1)
+    }
+
+    @Test func failedOffStaysEngagedWarnsOnceAndRetries() async {
+        controller.start()
+        controller.hush(.preset(.thirtyMinutes))
+        await settle()
+        switcher.offWorks = false
+        clock.advance(30 * 60)
+        controller.poll()
+        await settle()
+        #expect(controller.isEngaged)
+        #expect(controller.lastError != nil)
+        #expect(defaults.bool(forKey: PreferenceKey.hushEngagedByCheese))
+        #expect(controller.statusText == "Couldn't turn notifications back on")
+        #expect(toasts.messages == ["Couldn't turn notifications back on"])
+        #expect(toasts.actions.first??.title == "Set Up…")
+
+        controller.poll()
+        await settle()
+        #expect(switcher.offCount == 1)
+        clock.advance(HushController.retryDelay)
+        controller.poll()
+        await settle()
+        #expect(switcher.offCount == 2)
+        #expect(toasts.messages.count == 1)
+
+        // By hand it doesn't wait.
+        switcher.offWorks = true
+        controller.turnOff()
+        await settle()
+        #expect(switcher.offCount == 3)
+        #expect(!controller.isEngaged)
+        #expect(controller.lastError == nil)
+        #expect(!defaults.bool(forKey: PreferenceKey.hushEngagedByCheese))
+    }
+
+    /// Also with automatic Hush off, when the policy isn't told about the share.
+    @Test(arguments: [true, false])
+    func failedOffDuringAShareWaitsToSaySo(automatic: Bool) async {
+        controller.start()
+        controller.setAutomatic(automatic)
+        detector.source = .app("Zoom")
+        controller.hush(.indefinitely)
+        controller.poll()
+        await settle()
+        switcher.offWorks = false
+        controller.turnOff()
+        await settle()
+        #expect(controller.isEngaged)
+        #expect(toasts.messages.isEmpty)
+        clock.advance(5)
+        controller.poll()
+        await settle()
+        detector.source = nil
+        clock.advance(20)
+        controller.poll()
+        await settle()
+        #expect(toasts.messages.isEmpty)
+        clock.advance(11)
+        controller.poll()
+        await settle()
+        #expect(toasts.messages == ["Couldn't turn notifications back on"])
+    }
+
+    @Test func stoppingKeepsTheFlagWhenFocusStaysOn() async {
+        controller.start()
+        controller.hush(.indefinitely)
+        await settle()
+        switcher.offWorks = false
+        controller.stop()
+        #expect(switcher.offNowCount == 1)
+        #expect(defaults.bool(forKey: PreferenceKey.hushEngagedByCheese))
+
+        switcher.offWorks = true
+        controller.start()
+        controller.poll()
+        await settle()
         #expect(switcher.offCount == 1)
         #expect(!defaults.bool(forKey: PreferenceKey.hushEngagedByCheese))
+    }
+
+    @Test func testReportsAFailingOffShortcut() async {
+        controller.start()
+        switcher.offWorks = false
+        let failed = await controller.test()
+        #expect(failed.contains("“Cheese Hush Off” didn't turn it off"))
+        #expect(controller.isEngaged)
+        #expect(defaults.bool(forKey: PreferenceKey.hushEngagedByCheese))
+
+        #expect(await controller.test().contains("still held back"))
+        switcher.offWorks = true
+        #expect(await controller.test() == "Works: notifications are back on.")
+        #expect(!controller.isEngaged)
+        #expect(!defaults.bool(forKey: PreferenceKey.hushEngagedByCheese))
+        #expect(await controller.test() == "Works: Focus turned on and back off.")
+        #expect(toasts.messages.isEmpty)
     }
 
     @Test func automaticToggleIsRemembered() {

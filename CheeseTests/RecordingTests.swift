@@ -9,6 +9,8 @@ import Testing
 @MainActor
 final class FakeScreenRecorder: ScreenRecording {
     var startError: Error?
+    var onInterrupted: (() -> Void)?
+    var interruptsWhileStarting = false
     private(set) var requests: [RecordingRequest] = []
     private(set) var events: [String] = []
     let folder = FileManager.default.temporaryDirectory.appending(path: "CheeseRecording-\(UUID().uuidString)")
@@ -17,17 +19,21 @@ final class FakeScreenRecorder: ScreenRecording {
         if let startError { throw startError }
         requests.append(request)
         events.append("start")
+        if interruptsWhileStarting { onInterrupted?() }
     }
 
     func pause() async throws { events.append("pause") }
     func resume() async throws { events.append("resume") }
 
-    func stop() async throws -> URL {
+    func stop() async throws -> RecordedMovie {
         events.append("stop")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let movie = folder.appending(path: "Recording.mp4")
         try Data("movie".utf8).write(to: movie)
-        return movie
+        guard requests.last?.spaceSaver == true else { return RecordedMovie(full: movie) }
+        let small = folder.appending(path: "Space Saver.mp4")
+        try Data("small".utf8).write(to: small)
+        return RecordedMovie(full: movie, spaceSaver: small)
     }
 
     func discard() async { events.append("discard") }
@@ -93,7 +99,6 @@ struct RecordingModelTests {
         #expect(plan.pixelWidth % 2 == 0 && plan.pixelHeight % 2 == 0)
         // Top-left origin within the display.
         #expect(plan.sourceRect.origin == CGPoint(x: 100, y: 982 - 100 - 300.25))
-        #expect(plan.minimumFrameInterval == CMTime(value: 1, timescale: 60))
     }
 
     @Test func planOnASecondDisplayIsLocalToIt() {
@@ -265,10 +270,46 @@ struct RecordingControllerTests {
         #expect(saved.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL)
         #expect(saved.lastPathComponent.hasPrefix("Cheese Recording "))
         #expect(saved.pathExtension == "mp4")
-        #expect(FileManager.default.fileExists(atPath: saved.path(percentEncoded: false)))
+        #expect(try Data(contentsOf: saved) == Data("movie".utf8))
         #expect(!FileManager.default.fileExists(atPath: recorder.folder.path(percentEncoded: false)))
         #expect(presenter.previews == [saved])
         #expect(log.toasts.last?.hasPrefix("Recording saved as") == true)
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    @Test func onlyMP4sGetASpaceSaverVersion() async {
+        await controller.beginRegion()
+        controller.record()
+        await settle { controller.phase == .recording }
+        #expect(recorder.requests.last?.spaceSaver == true)
+        await controller.discard()
+        await controller.beginRegion()
+        controller.bar.update { $0.format = .gif }
+        controller.record()
+        await settle { controller.phase == .recording }
+        #expect(recorder.requests.last?.spaceSaver == false)
+    }
+
+    @Test func anInterruptedRecordingIsSaved() async throws {
+        await controller.beginRegion()
+        controller.record()
+        await settle { controller.phase == .recording }
+        recorder.onInterrupted?()
+        await settle { controller.phase == .idle }
+        #expect(recorder.events == ["start", "stop"])
+        #expect(log.recording == [true, false])
+        let saved = try #require(controller.lastSaved)
+        #expect(FileManager.default.fileExists(atPath: saved.path(percentEncoded: false)))
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    @Test func anInterruptionWhileStartingIsSavedToo() async {
+        recorder.interruptsWhileStarting = true
+        await controller.beginRegion()
+        controller.record()
+        await settle { controller.lastSaved != nil && controller.phase == .idle }
+        #expect(recorder.events == ["start", "stop"])
+        #expect(controller.phase == .idle)
         try? FileManager.default.removeItem(at: folder)
     }
 
@@ -369,35 +410,38 @@ struct RecordingControllerTests {
 }
 
 /// Records a few real seconds of the main display (`TEST_RUNNER_RECORDING_LIVE=1`; needs Screen
-/// Recording for the test host): pause, resume and stop join the parts, system audio gets its own
+/// Recording for the test host): both versions run on across a pause, system audio gets its own
 /// track, and the GIF encoder reads the movie.
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["RECORDING_LIVE"] == "1"))
 struct RecordingLiveTests {
-    @Test func recordsPausesAndJoins() async throws {
+    @Test func recordsBothVersionsAcrossAPause() async throws {
         let screen = try #require(NSScreen.main)
         let displayID = try #require(screen.displayID)
         let region = CGRect(x: screen.frame.minX, y: screen.frame.minY, width: 640, height: 360)
-        let recorder = SCKScreenRecorder()
+        let recorder = DualScreenRecorder()
         try await recorder.start(RecordingRequest(
             displayID: displayID,
             plan: RecordingPlan(region: region, displayFrame: screen.frame, scale: screen.backingScaleFactor),
-            includedWindowIDs: [], systemAudio: true, microphone: false, microphoneID: nil
+            includedWindowIDs: [], systemAudio: true, microphone: false, microphoneID: nil, spaceSaver: true
         ))
         try await Task.sleep(for: .seconds(1.5))
         try await recorder.pause()
         try await Task.sleep(for: .seconds(0.5))
         try await recorder.resume()
         try await Task.sleep(for: .seconds(1.5))
-        let movie = try await recorder.stop()
+        let recorded = try await recorder.stop()
+        let movie = recorded.full
+        let small = AVURLAsset(url: try #require(recorded.spaceSaver))
 
         let asset = AVURLAsset(url: movie)
         let duration = try await asset.load(.duration).seconds
         let video = try await asset.loadTracks(withMediaType: .video)
         let audio = try await asset.loadTracks(withMediaType: .audio)
         print("LIVE duration=\(duration) video=\(video.count) audio=\(audio.count) size=\(try await video.first?.load(.naturalSize) ?? .zero)")
-        #expect(video.count == 1)
+        #expect(video.count == 1 && audio.count == 1)
         #expect(duration > 2.5 && duration < 4.5)
+        #expect(abs(try await small.load(.duration).seconds - duration) < 0.2)
 
         let gif = movie.deletingLastPathComponent().appending(path: "Recording.gif")
         try await GIFEncoder.makeGIF(from: movie, to: gif, settings: GIFSettings())
