@@ -55,6 +55,14 @@ struct PanelSnapshotTests {
         service.record([received], from: "your phone")
         try render(SharePanelView(model: model), as: "share-panel-received", in: folder)
 
+        // The recording preview's choice between versions.
+        let full = files.appending(path: "Cheese Recording.mp4")
+        let small = files.appending(path: "Space Saver.mp4")
+        try Data(count: 142_300_000).write(to: full)
+        try Data(count: 31_800_000).write(to: small)
+        let choice = RecordingChoice(url: full, spaceSaver: small)
+        try render(RecordingChoiceBar(choice: choice) { _ in }.frame(width: 720), as: "recording-choice", in: folder)
+
         // Show Clipboard as QR, sharing a file over a link.
         let qr = QRPanelModel()
         let link = try #require(URL(string: "http://192.168.1.42:54812/3f9a2c0011223344556677889900aabb"))

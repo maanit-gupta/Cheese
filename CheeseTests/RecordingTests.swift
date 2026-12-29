@@ -11,6 +11,9 @@ final class FakeScreenRecorder: ScreenRecording {
     var startError: Error?
     var onInterrupted: (() -> Void)?
     var interruptsWhileStarting = false
+    var stopError: Error?
+    var small = Data("sm".utf8)
+    var loss: SpaceSaverLoss?
     private(set) var requests: [RecordingRequest] = []
     private(set) var events: [String] = []
     let folder = FileManager.default.temporaryDirectory.appending(path: "CheeseRecording-\(UUID().uuidString)")
@@ -27,12 +30,13 @@ final class FakeScreenRecorder: ScreenRecording {
 
     func stop() async throws -> RecordedMovie {
         events.append("stop")
+        if let stopError { throw stopError }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let movie = folder.appending(path: "Recording.mp4")
         try Data("movie".utf8).write(to: movie)
-        guard requests.last?.spaceSaver == true else { return RecordedMovie(full: movie) }
+        guard requests.last?.spaceSaver == true, loss == nil else { return RecordedMovie(full: movie, spaceSaverLoss: loss) }
         let small = folder.appending(path: "Space Saver.mp4")
-        try Data("small".utf8).write(to: small)
+        try self.small.write(to: small)
         return RecordedMovie(full: movie, spaceSaver: small)
     }
 
@@ -44,6 +48,7 @@ final class FakeRecordingPresenter: RecordingPresenting {
     private(set) var events: [String] = []
     private(set) var countdowns: [Int] = []
     private(set) var previews: [URL] = []
+    private(set) var formats: [RecordingFormat] = []
     var hasCamera = true
     var setupCancel: (() -> Void)?
 
@@ -66,7 +71,10 @@ final class FakeRecordingPresenter: RecordingPresenting {
     }
     func hideWebcam() {}
     var includedWindowIDs: [CGWindowID] { [7] }
-    func showPreview(_ url: URL, format: RecordingFormat) { previews.append(url) }
+    func showPreview(_ choice: RecordingChoice, format: RecordingFormat) {
+        previews.append(choice.url)
+        formats.append(format)
+    }
 }
 
 struct RecordingModelTests {
@@ -167,6 +175,8 @@ struct RecordingControllerTests {
     let defaults: UserDefaults
     let log = Log()
     let folder = FileManager.default.temporaryDirectory.appending(path: "CheeseRecordingTests-\(UUID().uuidString)")
+    let fallback = FileManager.default.temporaryDirectory.appending(path: "CheeseRecordingFallback-\(UUID().uuidString)")
+    let files = FakeRecordingFiles()
     let controller: RecordingController
     let region = CGRect(x: 100, y: 100, width: 640, height: 400)
 
@@ -185,6 +195,7 @@ struct RecordingControllerTests {
         let log = log
         let clock = clock
         let folder = folder
+        let fallback = fallback
         let target = RecordingTarget(
             region: region, displayID: 1, displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900), scale: 2, isFullScreen: false
         )
@@ -205,9 +216,10 @@ struct RecordingControllerTests {
                 setIndicator: { log.indicator = $0 },
                 recordingChanged: { log.recording.append($0) },
                 showToast: { message, _, _ in log.toasts.append(message) },
-                saveFolder: { folder }
+                saveFolder: { folder },
+                fallbackFolder: { fallback }
             ),
-            recorder: recorder, presenter: presenter, defaults: defaults,
+            recorder: recorder, presenter: presenter, files: files, defaults: defaults,
             now: { clock.now }, countdownStep: .zero
         )
     }
@@ -271,10 +283,114 @@ struct RecordingControllerTests {
         #expect(saved.lastPathComponent.hasPrefix("Cheese Recording "))
         #expect(saved.pathExtension == "mp4")
         #expect(try Data(contentsOf: saved) == Data("movie".utf8))
-        #expect(!FileManager.default.fileExists(atPath: recorder.folder.path(percentEncoded: false)))
         #expect(presenter.previews == [saved])
+        #expect(controller.choice?.kept == nil)
         #expect(log.toasts.last?.hasPrefix("Recording saved as") == true)
         try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// Records and stops, up to the preview.
+    private func recordAndStop(_ format: RecordingFormat = .mp4) async {
+        await controller.beginRegion()
+        controller.bar.update { $0.format = format }
+        controller.record()
+        await settle { controller.phase == .recording }
+        await controller.stop()
+    }
+
+    private func removeFolders() {
+        for url in [folder, fallback, recorder.folder, files.trashFolder] {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    @Test func quittingWithoutChoosingKeepsFullQuality() async throws {
+        defer { removeFolders() }
+        await recordAndStop()
+        #expect(controller.needsTimeToQuit)
+        await controller.prepareToQuit()
+        #expect(!controller.needsTimeToQuit)
+        #expect(controller.choice?.kept == .full)
+        let saved = try #require(controller.lastSaved)
+        #expect(try Data(contentsOf: saved) == Data("movie".utf8))
+        #expect(files.trashed.count == 1)
+    }
+
+    @Test func quittingWhileRecordingSavesAndSettles() async throws {
+        defer { removeFolders() }
+        await controller.beginRegion()
+        controller.record()
+        await settle { controller.phase == .recording }
+        #expect(controller.needsTimeToQuit)
+        await controller.prepareToQuit()
+        #expect(controller.choice?.kept == .full)
+        #expect(files.exists(try #require(controller.lastSaved)))
+    }
+
+    @Test func startingAnotherRecordingKeepsFullQuality() async {
+        defer { removeFolders() }
+        await recordAndStop()
+        let first = controller.choice
+        await controller.beginRegion()
+        #expect(first?.kept == nil)
+        controller.record()
+        await settle { controller.phase == .recording }
+        #expect(first?.kept == .full)
+        #expect(files.trashed.count == 1)
+        await controller.discard()
+    }
+
+    @Test func aDroppedSpaceSaverSkipsTheChoiceAndSaysWhy() async {
+        defer { removeFolders() }
+        recorder.loss = .cannotKeepUp
+        await recordAndStop()
+        #expect(controller.choice?.kept == .full)
+        #expect(controller.choice?.lossText?.contains("couldn’t keep up") == true)
+        #expect(!files.exists(recorder.folder))
+        #expect(!controller.needsTimeToQuit)
+    }
+
+    @Test func anUnwritableSaveFolderFallsBackSoNothingIsLost() async throws {
+        defer { removeFolders() }
+        // A file where the folder should be.
+        try Data().write(to: folder)
+        await recordAndStop()
+        let saved = try #require(controller.lastSaved)
+        #expect(saved.deletingLastPathComponent().standardizedFileURL == fallback.standardizedFileURL)
+        #expect(try Data(contentsOf: saved) == Data("movie".utf8))
+        #expect(log.toasts.last?.hasPrefix("Couldn’t save to") == true)
+        #expect(!recorder.events.contains("discard"))
+    }
+
+    @Test func aRecordingThatCantBeSavedAnywhereStaysInItsTemporaryFolder() async throws {
+        defer { removeFolders() }
+        try Data().write(to: folder)
+        try Data().write(to: fallback)
+        await recordAndStop()
+        #expect(controller.phase == .idle)
+        #expect(controller.lastSaved == nil)
+        #expect(files.exists(recorder.folder.appending(path: "Recording.mp4")))
+        #expect(!recorder.events.contains("discard"))
+        #expect(log.toasts.last?.hasPrefix("Couldn't save the recording") == true)
+    }
+
+    @Test func aGIFThatCantBeMadeSavesTheMovie() async throws {
+        defer { removeFolders() }
+        // The fake's movie isn't a real one, so the GIF encoder fails.
+        await recordAndStop(.gif)
+        let saved = try #require(controller.lastSaved)
+        #expect(saved.pathExtension == "mp4")
+        #expect(presenter.formats == [.mp4])
+        #expect(log.toasts.last == "Couldn’t make the GIF")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).count == 1)
+    }
+
+    @Test func aRecorderThatFailsToStopIsCleanedUp() async {
+        recorder.stopError = RecordingError.nothingRecorded
+        await recordAndStop()
+        #expect(recorder.events.last == "discard")
+        #expect(controller.phase == .idle)
+        #expect(controller.choice == nil)
     }
 
     @Test func onlyMP4sGetASpaceSaverVersion() async {

@@ -72,7 +72,7 @@ final class SystemRecordingPresenter: RecordingPresenting {
         [halo.windowID, webcam.windowID].compactMap { $0 }
     }
 
-    func showPreview(_ url: URL, format: RecordingFormat) {
-        preview.show(url, format: format)
+    func showPreview(_ choice: RecordingChoice, format: RecordingFormat) {
+        preview.show(choice, format: format)
     }
 }

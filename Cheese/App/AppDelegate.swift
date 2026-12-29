@@ -96,11 +96,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// A recording that's running is saved before Cheese quits.
+    /// A recording that's running is saved before Cheese quits, and one whose version wasn't chosen
+    /// keeps Full quality.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let recording, recording.isRecording else { return .terminateNow }
+        guard let recording, recording.needsTimeToQuit else { return .terminateNow }
         Task {
-            await recording.stop()
+            await recording.prepareToQuit()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

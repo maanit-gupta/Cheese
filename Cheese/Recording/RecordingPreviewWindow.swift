@@ -4,13 +4,13 @@ import SwiftUI
 import os
 
 /// Shows a finished recording: plays an MP4 (with Trim) or an animated GIF, with Copy, Show in
-/// Finder, Export as GIF and Delete.
+/// Finder, Export as GIF and Delete. A recording with two versions asks which one to keep first.
 @MainActor
 final class RecordingPreviewWindow {
     private var windows: [ObjectIdentifier: NSWindow] = [:]
     private var closeObservers: [ObjectIdentifier: NSObjectProtocol] = [:]
 
-    func show(_ url: URL, format: RecordingFormat) {
+    func show(_ choice: RecordingChoice, format: RecordingFormat) {
         let visible = (Screens.underMouse ?? NSScreen.main)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
         let size = CGSize(width: min(900, visible.width * 0.7), height: min(620, visible.height * 0.75))
         let window = NSWindow(
@@ -19,9 +19,9 @@ final class RecordingPreviewWindow {
             backing: .buffered,
             defer: false
         )
-        window.title = url.lastPathComponent
+        window.title = choice.url.lastPathComponent
         window.isReleasedWhenClosed = false
-        let model = RecordingPreviewModel(url: url, format: format) { [weak window] in window?.performClose(nil) }
+        let model = RecordingPreviewModel(choice: choice, format: format) { [weak window] in window?.performClose(nil) }
         window.contentViewController = NSHostingController(rootView: RecordingPreviewView(model: model))
         window.setContentSize(size)
         window.center()
@@ -30,6 +30,7 @@ final class RecordingPreviewWindow {
         closeObservers[id] = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 model.player?.pause()
+                Task { await choice.settle() }
                 self?.windows[id] = nil
                 if let observer = self?.closeObservers.removeValue(forKey: id) {
                     NotificationCenter.default.removeObserver(observer)
@@ -45,18 +46,33 @@ final class RecordingPreviewWindow {
 @MainActor
 @Observable
 final class RecordingPreviewModel {
-    let url: URL
+    let choice: RecordingChoice
     let format: RecordingFormat
     let player: AVPlayer?
     var isWorking = false
     @ObservationIgnored weak var playerView: AVPlayerView?
     @ObservationIgnored private let close: () -> Void
 
-    init(url: URL, format: RecordingFormat, close: @escaping () -> Void) {
-        self.url = url
+    init(choice: RecordingChoice, format: RecordingFormat, close: @escaping () -> Void) {
+        self.choice = choice
         self.format = format
         self.close = close
-        player = format == .mp4 ? AVPlayer(url: url) : nil
+        player = format == .mp4 ? AVPlayer(url: choice.url) : nil
+    }
+
+    var url: URL { choice.url }
+    /// Everything that acts on the file waits until a version is kept.
+    var isChosen: Bool { choice.kept != nil }
+
+    func keep(_ version: RecordingVersion) {
+        Task {
+            await choice.keep(version)
+            guard choice.kept == .spaceSaver, let player else { return }
+            // The file at that path is a different one now.
+            let time = player.currentTime()
+            player.replaceCurrentItem(with: AVPlayerItem(url: choice.url))
+            await player.seek(to: time)
+        }
     }
 
     func copy() {
@@ -154,7 +170,7 @@ private struct RecordingPreviewView: View {
         VStack(spacing: 0) {
             Group {
                 if let player = model.player {
-                    PlayerView(player: player, model: model)
+                    PlayerView(player: player, model: model, showsShareButton: model.isChosen)
                 } else {
                     AnimatedImageView(url: model.url)
                 }
@@ -162,43 +178,99 @@ private struct RecordingPreviewView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.black)
             CheeseDivider()
+            if !model.isChosen {
+                RecordingChoiceBar(choice: model.choice, keep: model.keep)
+                CheeseDivider()
+            } else if let lossText = model.choice.lossText {
+                Text(lossText)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .top], DesignTokens.Spacing.large)
+            }
             HStack(spacing: DesignTokens.Spacing.small) {
                 if model.format == .mp4 {
                     Button("Trim", systemImage: "scissors", action: model.trim)
-                        .disabled(model.isWorking)
+                        .disabled(model.isWorking || !model.isChosen)
                 }
                 Button("Copy", systemImage: "doc.on.doc", action: model.copy)
                     .keyboardShortcut("c")
+                    .disabled(!model.isChosen)
                 Button("Show in Finder", systemImage: "folder", action: model.showInFinder)
                 if model.format == .mp4 {
                     Button("Export as GIF", systemImage: "photo.stack", action: model.exportGIF)
-                        .disabled(model.isWorking)
+                        .disabled(model.isWorking || !model.isChosen)
                 }
                 Spacer()
                 if model.isWorking {
                     ProgressView().controlSize(.small)
                 }
                 Button("Delete", systemImage: "trash", role: .destructive, action: model.delete)
+                    .disabled(!model.isChosen)
             }
             .padding(DesignTokens.Spacing.large)
         }
     }
 }
 
+/// "Which version do you want to keep?", with each one's real size.
+struct RecordingChoiceBar: View {
+    let choice: RecordingChoice
+    let keep: (RecordingVersion) -> Void
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Spacing.small) {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.hairline) {
+                Text("Which version do you want to keep?")
+                    .font(DesignTokens.Typography.heading)
+                Text("Space Saver makes small text slightly softer. The other version goes to the Trash.")
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: DesignTokens.Spacing.small)
+            if choice.isWorking {
+                ProgressView().controlSize(.small)
+            }
+            button("Full quality", size: choice.fullSize, version: .full)
+            button("Space Saver", size: choice.spaceSaverSize, version: .spaceSaver)
+        }
+        .padding(DesignTokens.Spacing.large)
+    }
+
+    private func button(_ title: String, size: Int64, version: RecordingVersion) -> some View {
+        Button { keep(version) } label: {
+            VStack(spacing: DesignTokens.Spacing.hairline) {
+                Text(title)
+                Text(RecordingChoice.sizeText(size))
+                    .font(DesignTokens.Typography.numeric)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, DesignTokens.Spacing.xxSmall)
+        }
+        .fixedSize()
+        .disabled(choice.isWorking)
+        .accessibilityLabel("Keep \(title), \(RecordingChoice.sizeText(size))")
+    }
+}
+
 private struct PlayerView: NSViewRepresentable {
     let player: AVPlayer
     let model: RecordingPreviewModel
+    let showsShareButton: Bool
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.player = player
         view.controlsStyle = .floating
-        view.showsSharingServiceButton = true
+        view.showsSharingServiceButton = showsShareButton
         model.playerView = view
         return view
     }
 
-    func updateNSView(_ view: AVPlayerView, context: Context) {}
+    func updateNSView(_ view: AVPlayerView, context: Context) {
+        view.showsSharingServiceButton = showsShareButton
+    }
 }
 
 private struct AnimatedImageView: NSViewRepresentable {

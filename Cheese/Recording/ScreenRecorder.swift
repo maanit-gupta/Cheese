@@ -113,7 +113,10 @@ final class DualScreenRecorder: ScreenRecording {
         try? await stream?.stopCapture()
         stream = nil
         self.sink = nil
-        return try await sink.finish(at: end)
+        let movie = try await sink.finish(at: end)
+        // The files belong to the caller now: a later `discard()` mustn't touch them.
+        folder = nil
+        return movie
     }
 
     func discard() async {

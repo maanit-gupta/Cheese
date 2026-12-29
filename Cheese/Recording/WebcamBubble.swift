@@ -40,7 +40,7 @@ final class WebcamBubble {
         guard window == nil else { return true }
         guard let feed = CameraFeed() else { return false }
         self.feed = feed
-        let size = Self.storedSize
+        let size = Self.storedSize()
         let panel = NSPanel(contentRect: CGRect(origin: .zero, size: CGSize(width: size.points, height: size.points)),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         // Before `level`: setting it afterwards would put the level back to `.floating`.
@@ -92,8 +92,10 @@ final class WebcamBubble {
         return CGPoint(x: region.maxX - side - inset, y: region.minY + inset)
     }
 
-    static var storedSize: Size {
-        Size(rawValue: UserDefaults.standard.integer(forKey: PreferenceKey.webcamSize)) ?? .medium
+    static let defaultSize = Size.small
+
+    static func storedSize(in defaults: UserDefaults = .standard) -> Size {
+        Size(rawValue: defaults.integer(forKey: PreferenceKey.webcamSize)) ?? defaultSize
     }
 
     private func resize(to size: Size) {
@@ -165,7 +167,7 @@ private final class WebcamView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        let current = WebcamBubble.storedSize
+        let current = WebcamBubble.storedSize()
         for size in WebcamBubble.Size.allCases {
             let item = NSMenuItem(title: size.title, action: #selector(pickSize(_:)), keyEquivalent: "")
             item.target = self

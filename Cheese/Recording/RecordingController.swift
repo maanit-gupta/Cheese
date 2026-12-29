@@ -32,7 +32,8 @@ protocol RecordingPresenting: AnyObject {
     func hideWebcam()
     /// The halo and webcam windows, which belong in the video.
     var includedWindowIDs: [CGWindowID] { get }
-    func showPreview(_ url: URL, format: RecordingFormat)
+    /// The finished recording, with the choice of version if there is one.
+    func showPreview(_ choice: RecordingChoice, format: RecordingFormat)
 }
 
 /// Screen recording: pick a region or a display, choose the extras in the bar, count down, record
@@ -54,6 +55,8 @@ final class RecordingController {
         var recordingChanged: @MainActor (Bool) -> Void = { _ in }
         var showToast: @MainActor (String, String, CheeseToast.Action?) -> Void = { CheeseToast.show($0, systemImage: $1, action: $2) }
         var saveFolder: @MainActor () -> URL = { Preferences().screenshotSaveFolder }
+        /// Used when the save folder can't be written to.
+        var fallbackFolder: @MainActor () -> URL = { .downloadsDirectory }
         var gifSettings: @MainActor () -> GIFSettings = { GIFSettings.stored(in: .standard) }
     }
 
@@ -62,6 +65,8 @@ final class RecordingController {
     private(set) var target: RecordingTarget?
     /// Where the last recording was saved.
     private(set) var lastSaved: URL?
+    /// The last recording's versions.
+    @ObservationIgnored private(set) var choice: RecordingChoice?
 
     var isRecording: Bool { phase == .recording || phase == .paused }
     var isBusy: Bool { phase != .idle }
@@ -69,6 +74,7 @@ final class RecordingController {
     @ObservationIgnored private let services: Services
     @ObservationIgnored private let recorder: any ScreenRecording
     @ObservationIgnored private let presenter: any RecordingPresenting
+    @ObservationIgnored private let files: any RecordingFileHandling
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let countdownStep: Duration
@@ -85,6 +91,7 @@ final class RecordingController {
         services: Services,
         recorder: any ScreenRecording = DualScreenRecorder(),
         presenter: any RecordingPresenting = SystemRecordingPresenter(),
+        files: any RecordingFileHandling = SystemRecordingFiles(),
         defaults: UserDefaults = .standard,
         now: @escaping @MainActor () -> Date = { .now },
         countdownStep: Duration = .seconds(1)
@@ -92,6 +99,7 @@ final class RecordingController {
         self.services = services
         self.recorder = recorder
         self.presenter = presenter
+        self.files = files
         self.defaults = defaults
         self.now = now
         self.countdownStep = countdownStep
@@ -201,6 +209,7 @@ final class RecordingController {
     }
 
     private func start(_ target: RecordingTarget) async {
+        await choice?.settle()
         let options = bar.options
         if options.cursorHalo {
             presenter.showHalo(onDisplay: target.displayID)
@@ -302,27 +311,74 @@ final class RecordingController {
         services.setIndicator(nil)
         announce(false)
         request = nil
+        let recorded: RecordedMovie
         do {
-            // Saving also removes the Space Saver version with the temporary folder.
-            let movie = try await recorder.stop().full
-            if format == .gif {
-                services.showToast("Making GIF…", "photo.stack", nil)
-            }
-            let saved = try await Self.save(
-                movie, as: format, in: services.saveFolder(), date: now(), gif: services.gifSettings()
-            )
-            lastSaved = saved
-            tearDown()
-            presenter.showPreview(saved, format: format)
-            services.showToast("Recording saved as \(saved.lastPathComponent)", "checkmark.circle.fill", CheeseToast.Action(title: "Show") {
-                NSWorkspace.shared.activateFileViewerSelecting([saved])
-            })
+            recorded = try await recorder.stop()
         } catch {
-            Logger.recording.error("Couldn't save the recording: \(error.localizedDescription, privacy: .public)")
+            Logger.recording.error("Couldn't finish the recording: \(error.localizedDescription, privacy: .public)")
             await recorder.discard()
             tearDown()
             services.showToast("Couldn't save the recording: \(error.localizedDescription)", "exclamationmark.triangle.fill", nil)
+            return
         }
+        if format == .gif {
+            services.showToast("Making GIF…", "photo.stack", nil)
+        }
+        do {
+            let saved = try await Self.save(
+                recorded.full, as: format, in: services.saveFolder(), fallback: services.fallbackFolder(),
+                date: now(), gif: services.gifSettings()
+            )
+            finished(recorded, savedAs: saved)
+        } catch {
+            // The movie stays in its temporary folder: it's the only copy.
+            Logger.recording.error("Couldn't save the recording: \(error.localizedDescription, privacy: .public)")
+            tearDown()
+            let movie = recorded.full
+            services.showToast(
+                "Couldn't save the recording: \(error.localizedDescription). It's still in a temporary folder.",
+                "exclamationmark.triangle.fill", Self.showInFinder(movie)
+            )
+        }
+    }
+
+    private func finished(_ recorded: RecordedMovie, savedAs saved: SavedMovie) {
+        if recorded.spaceSaver == nil {
+            RecordingChoice.removeTemporaryFolder(of: recorded.full)
+        }
+        let showToast = services.showToast
+        let choice = RecordingChoice(
+            url: saved.url, spaceSaver: recorded.spaceSaver, loss: recorded.spaceSaverLoss, files: files
+        ) { showToast($0, "exclamationmark.triangle.fill", nil) }
+        self.choice = choice
+        lastSaved = saved.url
+        tearDown()
+        presenter.showPreview(choice, format: saved.format)
+        showToast(
+            saved.problem ?? "Recording saved as \(saved.url.lastPathComponent)",
+            saved.problem == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+            Self.showInFinder(saved.url)
+        )
+    }
+
+    private static func showInFinder(_ url: URL) -> CheeseToast.Action {
+        CheeseToast.Action(title: "Show") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    }
+
+    // MARK: Quitting
+
+    /// Quitting now would lose a recording or leave a choice between versions open.
+    var needsTimeToQuit: Bool {
+        isRecording || phase == .finishing || choice.map { $0.kept == nil } == true
+    }
+
+    /// Saves a running recording and keeps Full quality if no version was chosen.
+    func prepareToQuit() async {
+        await stop()
+        while phase == .finishing {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        await choice?.settle()
     }
 
     /// Nothing more can be recorded: save what there is.
@@ -401,24 +457,62 @@ final class RecordingController {
         services.setIndicator(RecordingClock.indicator(elapsed, paused: phase == .paused))
     }
 
-    /// Puts the movie in `folder` as `Cheese Recording … .mp4`, or makes the GIF there, and
-    /// removes the temporary files.
+    /// Where a finished recording ended up.
+    struct SavedMovie: Equatable, Sendable {
+        var url: URL
+        var format: RecordingFormat
+        /// Set when it couldn't be saved the way it was asked for.
+        var problem: String?
+    }
+
+    /// Puts the movie in `folder` as `Cheese Recording … .mp4`, or makes the GIF there. If that
+    /// fails, the movie itself is saved instead, in `fallback` if need be, so a recording isn't lost.
+    /// When nothing works it stays where it is.
     @concurrent
-    static func save(_ movie: URL, as format: RecordingFormat, in folder: URL, date: Date, gif: GIFSettings) async throws -> URL {
+    static func save(
+        _ movie: URL, as format: RecordingFormat, in folder: URL, fallback: URL, date: Date, gif: GIFSettings
+    ) async throws -> SavedMovie {
+        var problem: String?
+        if format == .gif {
+            do {
+                return SavedMovie(url: try await place(movie, as: .gif, in: folder, date: date, gif: gif), format: .gif)
+            } catch {
+                Logger.recording.error("Couldn't make the GIF: \(error.localizedDescription, privacy: .public)")
+                problem = "Couldn’t make the GIF"
+            }
+        }
+        do {
+            return SavedMovie(url: try await place(movie, as: .mp4, in: folder, date: date, gif: gif), format: .mp4, problem: problem)
+        } catch {
+            Logger.recording.error("Couldn't save to the chosen folder: \(error.localizedDescription, privacy: .public)")
+            let url = try await place(movie, as: .mp4, in: fallback, date: date, gif: gif)
+            return SavedMovie(
+                url: url, format: .mp4,
+                problem: "Couldn’t save to “\(folder.lastPathComponent)”, so the recording is in “\(fallback.lastPathComponent)”"
+            )
+        }
+    }
+
+    @concurrent
+    private static func place(_ movie: URL, as format: RecordingFormat, in folder: URL, date: Date, gif: GIFSettings) async throws -> URL {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = ScreenshotNaming.uniqueURL(
             in: folder, date: date, prefix: "Cheese Recording", fileExtension: format.fileExtension
         ) { fileManager.fileExists(atPath: $0.path(percentEncoded: false)) }
-        switch format {
-        case .mp4:
-            try fileManager.moveItem(at: movie, to: url)
-        case .gif:
-            try await GIFEncoder.makeGIF(from: movie, to: url, settings: gif)
-        }
-        let temporary = movie.deletingLastPathComponent()
-        if temporary.lastPathComponent.hasPrefix("CheeseRecording-") {
-            try? fileManager.removeItem(at: temporary)
+        do {
+            switch format {
+            case .mp4:
+                try fileManager.moveItem(at: movie, to: url)
+            case .gif:
+                try await GIFEncoder.makeGIF(from: movie, to: url, settings: gif)
+            }
+        } catch {
+            // An incomplete file, as long as the movie itself is still there.
+            if fileManager.fileExists(atPath: movie.path(percentEncoded: false)) {
+                try? fileManager.removeItem(at: url)
+            }
+            throw error
         }
         return url
     }

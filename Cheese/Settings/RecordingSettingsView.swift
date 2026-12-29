@@ -4,7 +4,7 @@ import SwiftUI
 struct RecordingSettingsView: View {
     @AppStorage(PreferenceKey.gifFrameRate) private var frameRate = GIFSettings.defaultFrameRate
     @AppStorage(PreferenceKey.gifMaxWidth) private var maxWidth = GIFSettings.defaultMaxWidth
-    @AppStorage(PreferenceKey.webcamSize) private var webcamSize = WebcamBubble.Size.medium.rawValue
+    @AppStorage(PreferenceKey.webcamSize) private var webcamSize = WebcamBubble.defaultSize.rawValue
 
     var body: some View {
         Form {
