@@ -97,6 +97,8 @@ Panels got tighter, crisper edges and one hover language:
 - Clipboard history, the Shelf, the Files options panel, Auto-Kill and the palette now separate their
   parts with `CheeseDivider`; the palette's search font and padding and the shelf's large symbols are tokens.
 - New v4 surfaces (drop hub, Share panel, QR panel) use only these components.
+- So do the Terminal Trace picker (`TracePickerPanel`, 760×480: search, filters, a 340 pt list and a preview) and the
+  recording preview's version choice (`RecordingChoiceBar`).
 
 ## Rules
 1. v3 UI uses only CheeseUI components and SF Symbols.

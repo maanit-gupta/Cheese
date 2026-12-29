@@ -155,7 +155,7 @@ Look for the cheese wedge near the clock.
 | **Share…** | Cheese Share: send to phones and computers nearby |
 | **Shelf** | The floating drop shelf |
 | **Windows ▸** | Fill every window to the screen edge to edge (Stage Manager aware), fill or restore one, and snap to halves |
-| **Tools ▸** | Auto-Kill Apps…, Kill All Open Apps Now, Show Clipboard as QR, Terminal Trace ▸ (copy your terminal's last response), Mode ▸ Sweep (lock the keyboard and trackpad while you clean) |
+| **Tools ▸** | Auto-Kill Apps…, Kill All Open Apps Now, Show Clipboard as QR, Terminal Trace ▸ (copy a command, error or reply from your terminal or AI session), Mode ▸ Sweep (lock the keyboard and trackpad while you clean) |
 | **Caffeinate ▸** | Keep the Mac awake for 30 minutes, 1 or 2 hours, until a time or indefinitely; **Keep Awake With Lid Closed** makes it survive closing the lid |
 | **Clear History** | Empties history (hold <kbd>⌥</kbd> for **Clear All…**, which also removes pins) |
 | **Settings… / Quit Cheese** | |

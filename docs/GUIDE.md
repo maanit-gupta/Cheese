@@ -23,12 +23,15 @@ Everything Cheese does, tool by tool. The [README](../README.md) has the short v
 ### Screen recording
 - <kbd>⌃</kbd><kbd>⌥</kbd><kbd>R</kbd> records a region you drag, <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>R</kbd> the display under the pointer (also **Capture ▸ Record Region / Record Full Screen**).
 - First, a bar under the area sets up the recording: **Microphone** (its ⌄ picks the device), **System Audio**, **Camera**, **Cursor highlight**, and **MP4** or **GIF** (GIFs have no sound). Click **Record** or press <kbd>↩</kbd>; <kbd>Esc</kbd> cancels. The bar remembers your choices. macOS asks for the camera and microphone the first time you switch them on.
-- The **webcam** appears as a mirrored circle in the bottom-right corner of the area. Drag it anywhere inside (Cheese remembers where) and right-click it for **Small**, **Medium** or **Large**.
+- The **webcam** appears as a mirrored circle in the bottom-right corner of the area. It starts **Small**; drag it anywhere inside (Cheese remembers where) and right-click it for **Small**, **Medium** or **Large**.
 - The **cursor highlight** is a soft circle around the pointer that ripples each time you click.
-- After a **3-2-1** countdown, recording runs at up to 60 frames a second at full Retina resolution. A thin red outline marks the area, a small floating bar shows the time with **Pause / Resume**, **Restart**, **Discard** and **Stop**, and the timer (`● 0:42`) sits next to the menu bar icon: click it to stop, or press the shortcut again. Ink from **Draw on Screen** is recorded; the bar, the outline, toasts and menus never are.
-- The recording is saved to your screenshot folder as `Cheese Recording 2026-11-08 at 14.05.09.mp4` (H.264, with your voice and system audio on separate tracks, so a video editor can mute either) or `.gif`, and a preview opens: play it, **Trim** it, **Copy** it (paste the file into Slack, Mail or Finder), **Show in Finder**, **Export as GIF** or **Delete** it.
+- After a **3-2-1** countdown, recording runs at 30 frames a second. A thin red outline marks the area, a small floating bar shows the time with **Pause / Resume**, **Restart**, **Discard** and **Stop**, and the timer (`● 0:42`) sits next to the menu bar icon: click it to stop, or press the shortcut again. Ink from **Draw on Screen** is recorded; the bar, the outline, toasts and menus never are.
+- The recording is saved to your screenshot folder as `Cheese Recording 2026-11-08 at 14.05.09.mp4` (with your voice and system audio on separate mono tracks, so a video editor can mute either) or `.gif`, and a preview opens.
+- **Full quality or Space Saver?** Cheese writes two versions of an MP4 while recording, and the preview shows both with their real sizes. **Full quality** is the full Retina size; **Space Saver** is at most 1920 px on its long edge, which makes small text slightly softer. The one you don't pick goes to the Trash. Close the preview, quit or start another recording without picking, and Full quality stays. You aren't asked when Space Saver wouldn't be smaller. If the Mac can't keep up with both, or the disk runs low, Cheese drops Space Saver, keeps recording Full quality and says so in the preview.
+- After that, play it, **Trim** it, **Copy** it (paste the file into Slack, Mail or Finder), **Show in Finder**, **Export as GIF** or **Delete** it. **Shrink** saves a smaller copy beside a Full quality recording (it needs the Files tools switched on).
+- **HEVC doesn't play everywhere.** MP4 recordings use HEVC (H.265) to stay small. Recent Macs, iPhones and most new devices play it; some older phones, PCs, browsers and video editors don't.
 - **Settings → Recording** sets the GIF frame rate (10, 15 or 24 fps; default 15) and largest width (640, 960, 1280 px or full size; default 960), and the webcam size.
-- Quitting Cheese while recording saves the recording first.
+- Quitting Cheese while recording saves the recording first. If macOS stops the recording, Cheese saves what there is. If the screenshot folder can't be written to, the recording goes to Downloads, and a GIF that can't be made is saved as an MP4.
 
 ### Copy text from anything (OCR)
 - <kbd>⌃</kbd><kbd>⌥</kbd><kbd>T</kbd>, then drag over any part of the screen: videos, images, locked PDFs or slides.
@@ -56,12 +59,16 @@ Everything Cheese does, tool by tool. The [README](../README.md) has the short v
 - A plain <kbd>↑</kbd> / <kbd>↓</kbd> or click goes back to a single selection.
 
 ### Terminal Trace
-- <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd> (or **Tools ▸ Terminal Trace ▸ Copy Now**) copies the **last command you ran and everything it printed** from your terminal, so you don't have to scroll up and select a failed build by hand. A toast says how many lines were copied.
-- It reads the terminal you were just in, or, if you weren't in one, the first open one of: Terminal, iTerm2, Ghostty, Warp, Alacritty, kitty, WezTerm, Hyper, VS Code (and Insiders), Cursor, Windsurf, Zed.
-- The result is a Markdown block ready for a chat, an issue or an AI assistant: a `### Terminal Trace (App — time)` heading and the command with its output in a code block. Output longer than 120 lines keeps the newest lines (and says how many were left out); when the output is long, lines that look like errors (`error:`, `Traceback`, `FAILED`, `npm ERR!`, `fatal:`, `panic:`, exit codes…) are repeated in an **Errors** block. Colors and escape codes are stripped.
-- **Tools ▸ Terminal Trace ▸ Last Response / Everything** chooses what gets copied. *Everything* is the whole terminal, uncut. Picking one copies with it straight away and makes it what the shortcut copies from then on. Both are also in the command palette.
-- Terminal and iTerm2 are read over AppleScript, so macOS asks once to let Cheese control them (**Automation**). Other terminals are read through **Accessibility**.
-- The trace also lands in your clipboard history.
+- <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd> (or **Tools ▸ Terminal Trace ▸ Choose…**) opens a list of what you can copy from your terminal or AI coding session, newest first, with a preview. Press it again, or <kbd>Esc</kbd>, to close it.
+- <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>↩</kbd> copies the selected item and closes, <kbd>⌘</kbd><kbd>1</kbd>…<kbd>9</kbd> copy that row directly. Type to search, or filter by **All**, **Commands**, **Code**, **Errors** and **Replies**.
+- You get the **exact text**: no Markdown around it, no box characters, no line breaks added by the window's width. Cheese only copies; it never pastes or runs anything.
+- **AI sessions.** For **Claude Code**, **Codex** and the **Antigravity CLI**, the list comes from the session files those tools keep on your Mac: the commands the agent ran or suggested, code blocks from its replies, failed results, and the replies themselves. Code the agent wrote straight into files isn't listed. Cheese opens these files **only when you open the list**, never changes them, and looks at the last 4 MB of a long session. The formats aren't documented by their makers, so an update to one of those tools can break this until Cheese catches up.
+- **Which session?** In macOS Terminal, the one running in the front tab. In an editor's terminal, the newest one used in the last 15 minutes. With no terminal open, the newest of all. Otherwise the list starts on **This terminal**. The menu at the top switches between the 15 newest sessions and This terminal. Two sessions of the same tool in the same folder can't be told apart, so the newest is used.
+- **This terminal** reads the terminal's own text and offers the **last command**, the **last response**, its **errors** and **everything**. An AI tool's input box and the footer under it are left out of the last response. Wrapped lines are joined in Terminal and iTerm2, which tell their width; elsewhere they stay as shown.
+- It reads the terminal you were just in, or, if you weren't in one, the first open one of: Terminal, iTerm2, Ghostty, Warp, Alacritty, kitty, WezTerm, Hyper, VS Code (and Insiders), Cursor, Windsurf, Antigravity, Zed.
+- **Tools ▸ Terminal Trace ▸ Last Response / Everything** skip the list and copy straight away, as a Markdown block for a chat, an issue or an AI assistant: a `### Terminal Trace (App — time)` heading and the text in a code block. *Last Response* is the last command and what it printed. Longer than 120 lines, it keeps the newest (and says how many were left out); when it's long, lines that look like errors (`error:`, `Traceback`, `FAILED`, `npm ERR!`, `fatal:`, `panic:`, exit codes…) are repeated in an **Errors** block. *Everything* is the whole terminal, uncut. Both are also in the command palette.
+- Terminal and iTerm2 are read over AppleScript, so macOS asks once to let Cheese control them (**Automation**). Other terminals are read through **Accessibility**. Editors based on VS Code may need a line in their settings first; Cheese shows it with a **Copy Line** button, and never edits the settings itself.
+- What you copy also lands in your clipboard history. **Commands and output can contain keys or tokens**, and Cheese doesn't hide them.
 
 ### Show clipboard as QR
 - Pick **Show Clipboard as QR** from the menu or the command palette. A QR code appears in the middle of the screen, under a pill showing what's being shared.
@@ -133,6 +140,7 @@ Everything Cheese does, tool by tool. The [README](../README.md) has the short v
 
   **Settings → Hush** has these steps with **Open Shortcuts** and **Test**. If Do Not Disturb shares across your devices, your iPhone is hushed too.
 - Quitting Cheese, or switching Hush off, turns Focus back off; if Cheese ever crashes while hushed, it turns Focus off the next time it starts. Hush never shows a toast while it's hushing for a share, since it would be on the shared screen.
+- **If a shortcut is missing or fails**, Cheese waits until you've stopped sharing for 30 seconds and then says so, with **Set Up…**: *Hush couldn't hold back notifications* (at most once each time Cheese runs), or *Couldn't turn notifications back on*, in which case Do Not Disturb is still on. Cheese keeps trying to turn it off, also after a restart; you can turn it off yourself in Control Center.
 
 ### Sweep: clean the screen
 - **Tools ▸ Mode ▸ Sweep** (or "Sweep" in the command palette) locks the keyboard and trackpad so you can wipe the screen and keys.
@@ -186,7 +194,7 @@ Three ways in, all listing only the tools that fit your files:
 - **Drop files on the menu bar icon.** The drop hub lists the matching tools under PDF, Convert and Images.
 - **The command palette:** type "Files:". If Finder is in front, Cheese uses its selection (macOS asks once to let Cheese read it); otherwise it asks you to choose files.
 
-Pick a tool and a small panel shows the files (drag to reorder where order matters), the options, and **Run**. Options are remembered per tool. While jobs run, progress shows next to the icon (`3/10`) and the menu gets a **Cancel** item; a notification with **Show in Finder** arrives when they're done.
+Pick a tool and a small panel shows the files (drag to reorder where order matters), the options, and **Run**. Options are remembered per tool. While jobs run, progress shows next to the icon (`3/10`, or `42%` for a single video) and the menu gets a **Cancel** item; a notification with **Show in Finder** arrives when they're done.
 
 | | Tools |
 |---|---|
@@ -194,13 +202,16 @@ Pick a tool and a small panel shows the files (drag to reorder where order matte
 | **PDF** | Split by ranges (`1-3, 5, 8-`), every N pages or each page · **Page editor** to reorder, rotate, delete and extract pages · **Compress to a target size** · Watermark (text or image) · Page numbers |
 | **To PDF** | Images (fit, A4 or Letter; HEIC included) · Word · Excel / CSV · PowerPoint · HTML, Markdown and text |
 | **From PDF** | Images (PNG or JPEG at 72/150/300 DPI) · Word (.docx) · Excel (.xlsx) |
+| **Images** | Convert format (PNG, JPEG, HEIC, TIFF, GIF, BMP, and WebP where macOS can write it) · Resize · Compress (strips location data by default) · Remove background |
+| **Text** | Markdown or HTML → Word |
+| **Video** | Shrink Video (see below) |
 
 **Merge Files** takes **any mix** of PDFs, images (PNG, JPEG, HEIC, TIFF, WebP, GIF…), Word, Excel, PowerPoint, HTML, Markdown and text, two or more, and makes **one PDF** (the default) or **one Word document**. Select them in Finder and choose **Cheese ▸ Merge Files**, drop them on the menu bar icon, or pick **Files ▸ Merge Files**. The panel lists them with a thumbnail, type and page count: drag to reorder, **+** or drop to add more, × to remove, or **Sort** by name or date modified. The result is `Merged (4 files).pdf` (or `.docx`) next to the first file.
 - **PDF:** PDF and Office pages keep their sizes. An image goes on a page the size of the one before it (A4 or Letter if it comes first), turned landscape when the image is wide, inside a half-inch margin, centered and never enlarged. Options: a **bookmark per file** (on), **page numbers**, and a **divider page** with the file's name before each file.
 - **Word:** PDFs come in as editable text (as in PDF → Word), images as pictures, each Excel sheet as a heading and a table, PowerPoint slides as pictures, and Word documents as real content: their text, lists, tables and pictures, with the first file's headers, footers and page setup. Dividers are a page break and a heading with the file's name; page numbers go in the footer.
 - If a file can't be read, the merge stops and says which one and why ("Couldn't read Budget.pdf: the file is password-protected").
-| **Images** | Convert format (PNG, JPEG, HEIC, TIFF, GIF, BMP, and WebP where macOS can write it) · Resize · Compress (strips location data by default) · Remove background |
-| **Text** | Markdown or HTML → Word |
+
+**Shrink Video** makes a smaller copy of an **MP4 or MOV**, such as an old screen recording: `Name (compressed).mp4` next to the original, which stays as it is. There's nothing to set. The copy is HEVC at the Space Saver settings: at most 1920 px on its long edge and 30 frames a second (never enlarged or sped up), with each sound track in mono, so it suits speech better than music. Rotation, colors and HDR are kept; subtitles, the capture date and the location aren't. If the copy wouldn't be smaller, it's thrown away and Cheese says so. Copy-protected videos can't be shrunk. **HEVC doesn't play on every device**, so keep the original if you'll send it to older ones.
 
 Watermarks and page numbers keep your PDF's text selectable. Compression only re-renders image-heavy pages; text pages stay sharp.
 
@@ -248,7 +259,7 @@ Click the 🧀 in the menu bar for every tool, so shortcuts are optional:
  Windows                            ▸   Fill All to Screen ⌃⌥M · Fill Current Window ⌃⌥⇧M · Restore All Windows
                                         Left Half · Right Half · Maximize · Bottom Half · Restore Previous Size
  Tools                              ▸   Auto-Kill Apps… · Kill All Open Apps Now · Show Clipboard as QR
-                                        Terminal Trace ▸ (Copy Now ⌃⌥⇧T · Last Response · Everything)
+                                        Terminal Trace ▸ (Choose… ⌃⌥⇧T · Last Response · Everything)
                                         Hush ▸ (status · Hush Automatically While Sharing · For 30 Minutes · For 1 Hour · For 2 Hours · Until… · Indefinitely · Hush Settings…)
                                         Mode ▸ Sweep
  Caffeinate                         ▸   For 30 Minutes · For 1 Hour · For 2 Hours · Until… · Indefinitely
@@ -263,7 +274,7 @@ Click the 🧀 in the menu bar for every tool, so shortcuts are optional:
  Quit Cheese                       ⌘Q
 ```
 
-Tools you've turned off disappear, and a submenu left with one item becomes a plain item (except **Mode**, which stays a submenu). The shortcuts shown are your current ones. A recording's timer (`● 0:42`, click it to stop), Caffeinate's countdown (`42m`, or `Lid 42m` with the lid covered), a manual Hush (`Hush 42m`), Files progress (`3/10`) and **Share** (while Cheese Share is listening) show next to the icon, separated by `·`.
+Tools you've turned off disappear, and a submenu left with one item becomes a plain item (except **Mode**, which stays a submenu). The shortcuts shown are your current ones. A recording's timer (`● 0:42`, click it to stop), Caffeinate's countdown (`42m`, or `Lid 42m` with the lid covered), a manual Hush (`Hush 42m`), Files progress (`3/10`, or `42%` for a video) and **Share** (while Cheese Share is listening) show next to the icon, separated by `·`.
 
 ### Customizing the menu
 
@@ -301,7 +312,7 @@ Files tools also ask once for **Automation → Finder**, only when you run one f
 | Capture full screen | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>3</kbd> |
 | Capture window | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>5</kbd> |
 | Copy text from region (OCR) | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>T</kbd> |
-| Terminal Trace (last response or everything) | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd> |
+| Terminal Trace: choose a command, error or reply to copy | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd> |
 | Scrolling capture | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>S</kbd> |
 | Record a region (again to stop) | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>R</kbd> |
 | Record the full screen (again to stop) | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>R</kbd> |
@@ -430,7 +441,7 @@ The helper restores lid-close sleep whenever a session ends, Cheese quits or cra
 <details>
 <summary><b>Terminal Trace copies nothing, or the wrong thing</b></summary>
 
-For Terminal and iTerm2, allow Cheese under **System Settings → Privacy & Security → Automation** (the toast offers a button). For other terminals, Cheese needs **Accessibility**. Trace reads the terminal you were just in; if you ran it from somewhere else, it picks the first open terminal. If the last command didn't print a recognisable prompt, switch to **Tools ▸ Terminal Trace ▸ Everything** to copy the whole terminal.
+For Terminal and iTerm2, allow Cheese under **System Settings → Privacy & Security → Automation** (Cheese offers a button). For other terminals, Cheese needs **Accessibility**. Trace reads the terminal you were just in; if you ran it from somewhere else, it picks the first open terminal. If the last command didn't print a recognisable prompt, pick **Everything** to copy the whole terminal. In VS Code, Cursor, Windsurf or Antigravity, the terminal's text may stay hidden until you add `"editor.accessibilitySupport": "on"` to the editor's `settings.json`; it can make the terminal slower, and removing the line undoes it. If an AI session is missing or the wrong one is shown, choose another in the menu at the top of the list.
 </details>
 
 <details>
