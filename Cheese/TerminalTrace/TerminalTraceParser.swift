@@ -58,7 +58,7 @@ enum TerminalTraceParser {
     static func extractAll(from buffer: String) -> TerminalTrace? {
         var lines = cleanLines(buffer)
         guard !lines.isEmpty else { return nil }
-        if lines.count > 1, let last = lines.last, isPrompt(last), isBarePrompt(last) { lines.removeLast() }
+        if lines.count > 1, let last = lines.last, isBarePrompt(last) { lines.removeLast() }
         return TerminalTrace(command: nil, output: lines, omittedLineCount: 0, errorLines: [])
     }
 
@@ -67,11 +67,15 @@ enum TerminalTraceParser {
         let lines = cleanLines(buffer)
         guard !lines.isEmpty else { return nil }
 
-        // The last line is usually the prompt waiting for the next command: not part of the trace.
-        var end = lines.count
-        if end > 1, isPrompt(lines[end - 1]) { end -= 1 }
+        // An AI tool's input box and the footer under it, or the shell prompt waiting for the next
+        // command, close the screen: neither is part of the trace.
+        let box = TerminalInputBox.find(in: lines, isShellPrompt: isPrompt)
+        var end = box?.start ?? lines.count
+        if box == nil, end > 1, isPrompt(lines[end - 1]) { end -= 1 }
+        while end > 0, lines[end - 1].isEmpty || isBarePrompt(lines[end - 1]) { end -= 1 }
+        guard end > 0 else { return nil }
 
-        let prompts = lines[..<end].indices.filter { isPrompt(lines[$0]) }
+        let prompts = commandLines(in: Array(lines[..<end]), box: box)
         var start = prompts.last
         // A command with no output (just `clear`, say) tells nothing; show the one before it too.
         if let last = start, last == end - 1, prompts.count > 1 {
@@ -135,10 +139,33 @@ enum TerminalTraceParser {
         return lines
     }
 
-    /// A prompt with nothing typed after its marker: `user@mac ~ %`, `❯`.
-    private static func isBarePrompt(_ line: String) -> Bool {
-        guard let last = line.last else { return false }
-        return last == "$" || last == "%" || symbolMarkers.contains(last)
+    /// The lines a command or message was typed on, never an empty prompt. In an AI tool's screen
+    /// only its own messages count: its output is full of `$ …` lines that aren't prompts.
+    private static func commandLines(in lines: [String], box: TerminalInputBox?) -> [Int] {
+        if let box {
+            let messages = lines.indices.filter { TerminalInputBox.isMessage($0, in: lines, marker: box.marker) }
+            if !messages.isEmpty { return messages }
+        }
+        return lines.indices.filter { isPrompt(lines[$0]) && !isBarePrompt(lines[$0]) }
+    }
+
+    /// A prompt with nothing typed after its marker: `user@mac ~ %`, `❯`, `➜  Cheese git:(main) ✗`.
+    static func isBarePrompt(_ line: String) -> Bool {
+        guard isPrompt(line) else { return false }
+        let trimmed = line.drop(while: \.isWhitespace)
+        guard let first = trimmed.first else { return false }
+        if symbolMarkers.contains(first) {
+            let rest = trimmed.dropFirst()
+            if rest.allSatisfy(\.isWhitespace) { return true }
+            // oh-my-zsh's default theme puts the folder and the branch after the arrow and two spaces.
+            guard first == "➜", rest.hasPrefix("  ") else { return false }
+            var words = rest.split(whereSeparator: \.isWhitespace).dropFirst()
+            if words.first?.hasPrefix("git:(") == true { words = words.dropFirst() }
+            if words.first == "✗" { words = words.dropFirst() }
+            return words.isEmpty
+        }
+        guard let marker = trimmed.firstIndex(where: { $0 == "$" || $0 == "%" }) else { return false }
+        return trimmed[trimmed.index(after: marker)...].allSatisfy(\.isWhitespace)
     }
 
     // MARK: - Prompts

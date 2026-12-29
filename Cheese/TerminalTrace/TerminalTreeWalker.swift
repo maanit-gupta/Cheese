@@ -28,8 +28,14 @@ struct TerminalTreeSnapshot: Equatable, Sendable {
 /// huge or misbehaving tree can't stall Cheese.
 enum TerminalTreeWalker {
     static let maxDepth = 12
+    /// Editors are web pages: their terminal sits far below the window.
+    static let maxIntegratedDepth = 40
     static let maxVisited = 4000
     static let maxAncestors = 10
+
+    static func maxDepth(for kind: TerminalHostKind) -> Int {
+        kind == .integrated ? maxIntegratedDepth : maxDepth
+    }
 
     /// Roles that can hold a terminal (never buttons, tabs or labels that merely say "Terminal").
     static let containerRoles: Set<String> = [
@@ -37,22 +43,23 @@ enum TerminalTreeWalker {
     ]
 
     static func snapshot<Node: TerminalAXNode>(focused: Node?, window: Node?, kind: TerminalHostKind) -> TerminalTreeSnapshot {
+        let maxDepth = maxDepth(for: kind)
         var found: (container: Node, text: String?)?
         var focusedSelection: String?
         if let focused {
-            found = terminalAncestor(of: focused)
+            found = terminalAncestor(of: focused, maxDepth: maxDepth)
             focusedSelection = selection(of: focused)
         }
         switch kind {
         case .integrated:
             if let found {
-                let selection = focusedSelection ?? selection(under: found.container)
+                let selection = focusedSelection ?? selection(under: found.container, maxDepth: maxDepth)
                 return TerminalTreeSnapshot(selection: selection, buffer: found.text, isTerminalFocused: true)
             }
             // The terminal panel may be open without focus (the editor has it): read it, but never the
             // editor's own text.
             var buffer: String?
-            if let window { buffer = firstTerminalText(under: window) }
+            if let window { buffer = firstTerminalText(under: window, maxDepth: maxDepth) }
             return TerminalTreeSnapshot(selection: nil, buffer: buffer, isTerminalFocused: false)
         case .standalone:
             var buffer = found?.text
@@ -79,13 +86,13 @@ enum TerminalTreeWalker {
 
     /// The nearest terminal-looking ancestor (or the node itself) that holds text; else the nearest one
     /// at all (focused but empty).
-    static func terminalAncestor<Node: TerminalAXNode>(of node: Node) -> (container: Node, text: String?)? {
+    static func terminalAncestor<Node: TerminalAXNode>(of node: Node, maxDepth: Int = maxDepth) -> (container: Node, text: String?)? {
         var seen: Set<Node> = []
         var current: Node? = node
         var firstMatch: Node?
         while let candidate = current, seen.count < maxAncestors, seen.insert(candidate).inserted {
             if looksLikeTerminal(candidate) {
-                if let text = text(in: candidate) { return (candidate, text) }
+                if let text = text(in: candidate, maxDepth: maxDepth) { return (candidate, text) }
                 if firstMatch == nil { firstMatch = candidate }
             }
             current = candidate.parent
@@ -95,9 +102,9 @@ enum TerminalTreeWalker {
 
     /// A terminal container's text: its own value if it's a text area, else the longer of its xterm.js
     /// rows (one static text per row) and its longest text area.
-    static func text<Node: TerminalAXNode>(in node: Node) -> String? {
+    static func text<Node: TerminalAXNode>(in node: Node, maxDepth: Int = maxDepth) -> String? {
         if node.string("AXRole") == "AXTextArea", let value = nonBlank(node.string("AXValue")) { return value }
-        let candidates = [rows(under: node), longestTextArea(under: node)].compactMap { $0 }
+        let candidates = [rows(under: node, maxDepth: maxDepth), longestTextArea(under: node, maxDepth: maxDepth)].compactMap { $0 }
         return candidates.max { $0.count < $1.count }
     }
 
@@ -105,9 +112,9 @@ enum TerminalTreeWalker {
         nonBlank(node.string("AXSelectedText"))
     }
 
-    static func selection<Node: TerminalAXNode>(under root: Node) -> String? {
+    static func selection<Node: TerminalAXNode>(under root: Node, maxDepth: Int = maxDepth) -> String? {
         var result: String?
-        visit(root, depthFirst: false) { node in
+        visit(root, depthFirst: false, maxDepth: maxDepth) { node in
             guard result == nil else { return false }
             result = selection(of: node)
             return result == nil
@@ -116,18 +123,18 @@ enum TerminalTreeWalker {
     }
 
     /// Static text values under `root` in reading order, one per line.
-    static func rows<Node: TerminalAXNode>(under root: Node) -> String? {
+    static func rows<Node: TerminalAXNode>(under root: Node, maxDepth: Int = maxDepth) -> String? {
         var rows: [String] = []
-        visit(root, depthFirst: true) { node in
+        visit(root, depthFirst: true, maxDepth: maxDepth) { node in
             if node.string("AXRole") == "AXStaticText", let value = node.string("AXValue") { rows.append(value) }
             return true
         }
         return nonBlank(rows.joined(separator: "\n"))
     }
 
-    static func longestTextArea<Node: TerminalAXNode>(under root: Node) -> String? {
+    static func longestTextArea<Node: TerminalAXNode>(under root: Node, maxDepth: Int = maxDepth) -> String? {
         var longest: String?
-        visit(root, depthFirst: false) { node in
+        visit(root, depthFirst: false, maxDepth: maxDepth) { node in
             if node.string("AXRole") == "AXTextArea", let value = nonBlank(node.string("AXValue")),
                value.count > (longest?.count ?? 0) {
                 longest = value
@@ -138,11 +145,11 @@ enum TerminalTreeWalker {
     }
 
     /// The text of the shallowest terminal container under `root` that has any.
-    static func firstTerminalText<Node: TerminalAXNode>(under root: Node) -> String? {
+    static func firstTerminalText<Node: TerminalAXNode>(under root: Node, maxDepth: Int = maxDepth) -> String? {
         var result: String?
-        visit(root, depthFirst: false) { node in
+        visit(root, depthFirst: false, maxDepth: maxDepth) { node in
             guard result == nil else { return false }
-            if looksLikeTerminal(node) { result = text(in: node) }
+            if looksLikeTerminal(node) { result = text(in: node, maxDepth: maxDepth) }
             return result == nil
         }
         return result
@@ -151,7 +158,7 @@ enum TerminalTreeWalker {
     /// Visits `root` and its descendants once each (cycle-safe), no deeper than `maxDepth` and no more
     /// than `maxVisited` nodes. Depth-first keeps reading order; breadth-first finds shallow matches
     /// first. `body` returns false to stop.
-    static func visit<Node: TerminalAXNode>(_ root: Node, depthFirst: Bool, _ body: (Node) -> Bool) {
+    static func visit<Node: TerminalAXNode>(_ root: Node, depthFirst: Bool, maxDepth: Int, _ body: (Node) -> Bool) {
         var pending: [(node: Node, depth: Int)] = [(root, 0)]
         var head = 0
         var seen: Set<Node> = []

@@ -35,6 +35,7 @@ struct TerminalTreeTests {
         #expect(TerminalHostRegistry.kind(of: "co.zeit.hyper") == .standalone)
         #expect(TerminalHostRegistry.kind(of: "com.microsoft.VSCodeInsiders") == .integrated)
         #expect(TerminalHostRegistry.kind(of: "com.exafunction.windsurf") == .integrated)
+        #expect(TerminalHostRegistry.kind(of: "com.google.antigravity-ide") == .integrated)
         #expect(TerminalHostRegistry.kind(of: "com.apple.Safari") == nil)
         #expect(!TerminalHostRegistry.isTerminalHost(nil))
         // Every Terminal Trace app is a registered host.
@@ -45,6 +46,7 @@ struct TerminalTreeTests {
         #expect(TerminalApp.choose(frontmost: "io.alacritty", running: []) == .alacritty)
         #expect(TerminalApp.choose(frontmost: nil, running: ["io.alacritty", "com.microsoft.VSCode"]) == .alacritty)
         #expect(TerminalApp.choose(frontmost: "com.exafunction.windsurf", running: []) == .windsurf)
+        #expect(TerminalApp.choose(frontmost: "com.google.antigravity-ide", running: []) == .antigravity)
         #expect(TerminalApp.cursor.kind == .integrated)
         #expect(TerminalApp.iTerm.kind == .standalone)
     }
@@ -113,5 +115,37 @@ struct TerminalTreeTests {
         var deepest = FakeNode("AXStaticText", ["AXValue": "too deep"])
         for _ in 0..<(TerminalTreeWalker.maxDepth + 1) { deepest = FakeNode("AXGroup", [:], [deepest]) }
         #expect(TerminalTreeWalker.rows(under: deepest) == nil)
+    }
+
+    @Test func onlyEditorsAreSearchedDeeply() {
+        func window(depth: Int) -> FakeNode {
+            var node = FakeNode("AXGroup", ["AXDescription": "Terminal 1, zsh"], [row("$ make")])
+            for _ in 0..<depth { node = FakeNode("AXGroup", [:], [node]) }
+            return FakeNode("AXWindow", [:], [node])
+        }
+        let deep = window(depth: 30)
+        #expect(TerminalTreeWalker.snapshot(focused: nil, window: deep, kind: .integrated).buffer == "$ make")
+        #expect(TerminalTreeWalker.firstTerminalText(under: deep) == nil)
+        let tooDeep = window(depth: TerminalTreeWalker.maxIntegratedDepth + 1)
+        #expect(TerminalTreeWalker.snapshot(focused: nil, window: tooDeep, kind: .integrated).buffer == nil)
+        #expect(TerminalTreeWalker.maxDepth(for: .standalone) == 12)
+    }
+
+    @Test func deepSearchesKeepTheElementCap() {
+        let crowd = (0..<TerminalTreeWalker.maxVisited).map { _ in FakeNode("AXGroup") }
+        let root = FakeNode("AXWindow", [:], crowd)
+        var visited = 0
+        TerminalTreeWalker.visit(root, depthFirst: false, maxDepth: TerminalTreeWalker.maxIntegratedDepth) { _ in
+            visited += 1
+            return true
+        }
+        #expect(visited == TerminalTreeWalker.maxVisited)
+    }
+
+    @Test func onlyEditorsBuiltOnVSCodeGetTheSettingsHint() {
+        #expect(TerminalApp.antigravity.accessibilitySetting == #""editor.accessibilitySupport": "on""#)
+        #expect(TerminalApp.vsCode.accessibilitySetting != nil)
+        #expect(TerminalApp.zed.accessibilitySetting == nil)
+        #expect(TerminalApp.terminal.accessibilitySetting == nil)
     }
 }

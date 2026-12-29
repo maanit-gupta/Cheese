@@ -2,7 +2,7 @@
 enum TerminalHostKind: Sendable {
     /// The app is the terminal: whatever has focus in it is terminal text.
     case standalone
-    /// An editor with a terminal panel (VS Code, Cursor, Windsurf, Zed): only part of the window is a
+    /// An editor with a terminal panel (VS Code, Cursor, Windsurf, Antigravity, Zed): only part of the window is a
     /// terminal, and Electron ones build their accessibility tree only when asked (`AXManualAccessibility`).
     case integrated
 }
@@ -26,6 +26,7 @@ enum TerminalHostRegistry {
         "com.microsoft.VSCodeInsiders",
         "com.todesktop.230313mzl4w4u92", // Cursor
         "com.exafunction.windsurf",
+        "com.google.antigravity-ide",
         "dev.zed.Zed",
     ]
 

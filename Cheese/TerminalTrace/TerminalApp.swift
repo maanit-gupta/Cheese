@@ -12,6 +12,7 @@ enum TerminalApp: String, CaseIterable, Sendable {
     case vsCodeInsiders = "com.microsoft.VSCodeInsiders"
     case cursor = "com.todesktop.230313mzl4w4u92"
     case windsurf = "com.exafunction.windsurf"
+    case antigravity = "com.google.antigravity-ide"
     case zed = "dev.zed.Zed"
 
     var bundleID: String { rawValue }
@@ -46,7 +47,17 @@ enum TerminalApp: String, CaseIterable, Sendable {
         case .vsCodeInsiders: "VS Code Insiders"
         case .cursor: "Cursor"
         case .windsurf: "Windsurf"
+        case .antigravity: "Antigravity"
         case .zed: "Zed"
+        }
+    }
+
+    /// The settings line that makes the editor expose its terminal's text, for editors built on VS Code.
+    /// Cheese only offers it to copy; it never edits an editor's settings.
+    var accessibilitySetting: String? {
+        switch self {
+        case .vsCode, .vsCodeInsiders, .cursor, .windsurf, .antigravity: #""editor.accessibilitySupport": "on""#
+        default: nil
         }
     }
 

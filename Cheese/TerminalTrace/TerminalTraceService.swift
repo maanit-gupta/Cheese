@@ -59,6 +59,10 @@ final class TerminalTraceService {
         guard let buffer, let trace = TerminalTraceParser.extract(from: buffer, scope: scope) else {
             if automationDenied {
                 showAutomationHint(for: terminal)
+            } else if let buffer, !buffer.isBlank {
+                CheeseToast.show("Nothing to copy from \(terminal.name) yet", systemImage: "terminal")
+            } else if let setting = terminal.accessibilitySetting {
+                showEditorHint(for: terminal, setting: setting)
             } else {
                 CheeseToast.show("Couldn't read any text from \(terminal.name)", systemImage: "exclamationmark.triangle.fill")
             }
@@ -99,6 +103,22 @@ final class TerminalTraceService {
             return .failure(code)
         }
         return .success(result.stringValue ?? "")
+    }
+
+    /// Editors keep their terminal's text out of Accessibility until a setting asks for it. An alert, not
+    /// a toast: it has to stay long enough to be read.
+    private func showEditorHint(for terminal: TerminalApp, setting: String) {
+        let alert = NSAlert()
+        alert.messageText = "Couldn't read any text from \(terminal.name)'s terminal"
+        alert.informativeText = "Make sure its terminal is open. If it is, add this line to \(terminal.name)'s settings.json, "
+            + "then try again:\n\n\(setting)\n\nIt can make the terminal slower. Remove the line to undo it."
+        alert.addButton(withTitle: "Copy Line")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(setting, forType: .string)
+        CheeseToast.show("Settings line copied")
     }
 
     private func showAutomationHint(for terminal: TerminalApp) {
