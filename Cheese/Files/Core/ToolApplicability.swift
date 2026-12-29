@@ -12,6 +12,7 @@ enum FileKind: String, CaseIterable, Sendable {
     case html
     case markdown
     case plainText
+    case video
     case other
 
     /// Image formats ImageIO reads that the image tools accept.
@@ -23,6 +24,8 @@ enum FileKind: String, CaseIterable, Sendable {
         .commaSeparatedText,
     ].compactMap(\.self)
     static let powerPointTypes: [UTType] = [UTType("org.openxmlformats.presentationml.presentation")].compactMap(\.self)
+    /// Matched exactly: other movie types include ones AVFoundation can't read, like AVI.
+    static let videoTypes: [UTType] = [.mpeg4Movie, .quickTimeMovie]
     static let markdownTypes: [UTType] = [UTType("net.daringfireball.markdown")].compactMap(\.self)
 
     init(type: UTType?) {
@@ -50,6 +53,8 @@ enum FileKind: String, CaseIterable, Sendable {
             self = .html
         } else if type == .plainText || type == .utf8PlainText {
             self = .plainText
+        } else if Self.videoTypes.contains(type) {
+            self = .video
         } else {
             self = .other
         }
@@ -81,6 +86,7 @@ enum FileKind: String, CaseIterable, Sendable {
         case .html: [.html]
         case .markdown: Self.markdownTypes
         case .plainText: [.plainText]
+        case .video: Self.videoTypes
         case .other: []
         }
     }

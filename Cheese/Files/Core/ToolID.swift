@@ -34,6 +34,7 @@ enum ToolID: String, CaseIterable, Codable, Sendable {
     case pdfToWord
     case pdfToExcel
     case markdownToWord
+    case shrinkVideo
     case convertImage
     case resizeImage
     case compressImage
@@ -56,6 +57,7 @@ enum ToolID: String, CaseIterable, Codable, Sendable {
         case .pdfToWord: "PDF to Word"
         case .pdfToExcel: "PDF to Excel"
         case .markdownToWord: "Markdown or HTML to Word"
+        case .shrinkVideo: "Shrink Video"
         case .convertImage: "Convert Image Format"
         case .resizeImage: "Resize Images"
         case .compressImage: "Compress Images"
@@ -81,6 +83,7 @@ enum ToolID: String, CaseIterable, Codable, Sendable {
         case .pdfToWord: "doc.text"
         case .pdfToExcel: "tablecells.badge.ellipsis"
         case .markdownToWord: "text.document"
+        case .shrinkVideo: "film"
         case .convertImage: "arrow.triangle.2.circlepath"
         case .resizeImage: "arrow.up.left.and.down.right.and.arrow.up.right.and.down.left"
         case .compressImage: "arrow.down.circle"
@@ -93,7 +96,7 @@ enum ToolID: String, CaseIterable, Codable, Sendable {
         // Merge Files stays under PDF: its default output is a PDF, and it's where Merge PDFs was.
         case .mergeFiles, .splitPDF, .editPages, .compressPDF, .watermarkPDF, .numberPages: .pdf
         case .imagesToPDF, .wordToPDF, .excelToPDF, .powerPointToPDF, .webToPDF,
-             .pdfToImages, .pdfToWord, .pdfToExcel, .markdownToWord: .convert
+             .pdfToImages, .pdfToWord, .pdfToExcel, .markdownToWord, .shrinkVideo: .convert
         case .convertImage, .resizeImage, .compressImage, .removeBackground: .images
         }
     }
@@ -110,6 +113,7 @@ enum ToolID: String, CaseIterable, Codable, Sendable {
         case .powerPointToPDF: [.powerPoint]
         case .webToPDF: [.html, .markdown, .plainText]
         case .markdownToWord: [.markdown, .html]
+        case .shrinkVideo: [.video]
         }
     }
 
@@ -132,6 +136,7 @@ enum ToolID: String, CaseIterable, Codable, Sendable {
         case .watermarkPDF: ("Watermarking", "Watermarked")
         case .numberPages: ("Numbering", "Numbered")
         case .resizeImage: ("Resizing", "Resized")
+        case .shrinkVideo: ("Shrinking", "Shrunk")
         case .removeBackground: ("Removing background from", "Removed background from")
         case .imagesToPDF, .wordToPDF, .excelToPDF, .powerPointToPDF, .webToPDF,
              .pdfToImages, .pdfToWord, .pdfToExcel, .markdownToWord, .convertImage: ("Converting", "Converted")

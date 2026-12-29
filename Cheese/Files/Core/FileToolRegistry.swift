@@ -28,6 +28,7 @@ final class FileToolRegistry {
             AnyFileTool(PDFToDocxTool()),
             AnyFileTool(PDFToXlsxTool()),
             AnyFileTool(MarkdownToDocxTool()),
+            AnyFileTool(ShrinkVideoTool()),
             AnyFileTool(ConvertImageTool()),
             AnyFileTool(ResizeImageTool()),
             AnyFileTool(CompressImageTool()),

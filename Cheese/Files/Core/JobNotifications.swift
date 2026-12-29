@@ -17,6 +17,9 @@ struct JobSummary: Equatable {
         let failed = report.failures
         if !succeeded, !failed.isEmpty {
             title = "\(report.tool.title) failed"
+        } else if !succeeded {
+            // Nothing was worth keeping; the notes say why.
+            title = report.tool.title
         } else {
             title = JobTitles.done(report.tool, inputs: report.inputs)
         }

@@ -37,16 +37,7 @@ final class RecordingMovieWriter {
         self.video = video
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
 
-        let videoSettings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.hevc,
-            AVVideoWidthKey: video.width,
-            AVVideoHeightKey: video.height,
-            AVVideoCompressionPropertiesKey: [
-                AVVideoQualityKey: video.quality,
-                AVVideoMaxKeyFrameIntervalDurationKey: RecordingOutputPlan.keyFrameInterval,
-                AVVideoExpectedSourceFrameRateKey: RecordingOutputPlan.framesPerSecond,
-            ] as [String: Any],
-        ]
+        let videoSettings = video.outputSettings
         // Checked first: an input made with settings the Mac can't do raises an exception.
         guard writer.canApply(outputSettings: videoSettings, forMediaType: .video) else {
             throw RecordingError.export("This Mac can't write a \(video.width)×\(video.height) recording")
@@ -63,12 +54,7 @@ final class RecordingMovieWriter {
 
         var audioInputs: [RecordingTimeline.Track: AVAssetWriterInput] = [:]
         for (track, isOn) in [(RecordingTimeline.Track.systemAudio, systemAudio), (.microphone, microphone)] where isOn {
-            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: audio.sampleRate,
-                AVNumberOfChannelsKey: audio.channels,
-                AVEncoderBitRateKey: audio.bitRate,
-            ])
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: audio.outputSettings)
             input.expectsMediaDataInRealTime = true
             writer.add(input)
             audioInputs[track] = input
@@ -172,5 +158,32 @@ final class RecordingMovieWriter {
             }
             return timing
         })
+    }
+}
+
+/// The plan as `AVAssetWriterInput` settings. Shrink Video uses them too.
+extension RecordingOutputPlan.Video {
+    var outputSettings: [String: Any] {
+        [
+            AVVideoCodecKey: AVVideoCodecType.hevc,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoQualityKey: quality,
+                AVVideoMaxKeyFrameIntervalDurationKey: RecordingOutputPlan.keyFrameInterval,
+                AVVideoExpectedSourceFrameRateKey: RecordingOutputPlan.framesPerSecond,
+            ] as [String: Any],
+        ]
+    }
+}
+
+extension RecordingOutputPlan.Audio {
+    var outputSettings: [String: Any] {
+        [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: channels,
+            AVEncoderBitRateKey: bitRate,
+        ]
     }
 }

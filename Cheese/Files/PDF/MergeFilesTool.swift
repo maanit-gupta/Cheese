@@ -224,7 +224,7 @@ enum MergeFilesPDF {
             try await TimeLimit.run(seconds: 60) {
                 try await WebRenderer.renderPDF(input, kind: FileKind(url: input), pageSize: .localeDefault, to: converted)
             }
-        case .other:
+        case .video, .other:
             throw FileToolError.message("Cheese can't merge this kind of file.")
         }
         return converted
@@ -369,7 +369,7 @@ enum MergeFilesWord {
                 LayoutBlock(kind: .paragraph, runs: [LayoutRun(text: line, fontSize: 11)])
             }, bodySize: 11)
             return try builder.docx()
-        case .other:
+        case .video, .other:
             throw FileToolError.message("Cheese can't merge this kind of file.")
         }
     }

@@ -12,6 +12,7 @@ final class FilesModule: CheeseModule {
     private let setIndicator: (String?) -> Void
     private var statuses: [JobQueue.Status] = []
     private(set) var isRunning = false
+    private var finishHandlers: [UUID: @MainActor () -> Void] = [:]
     private lazy var queue = JobQueue(
         onChange: { [weak self] statuses in await self?.update(statuses) },
         onFinish: { [weak self] report in await self?.finished(report) }
@@ -82,8 +83,21 @@ final class FilesModule: CheeseModule {
         }
     }
 
-    func run(_ work: JobWork) {
-        Task { await queue.enqueue(work) }
+    /// `onFinish` runs once when the job ends, however it ends.
+    func run(_ work: JobWork, onFinish: (@MainActor () -> Void)? = nil) {
+        let id = UUID()
+        finishHandlers[id] = onFinish
+        Task { await queue.enqueue(work, id: id) }
+    }
+
+    /// Shrink Video without its panel, as there's nothing to set. Returns when it's done; the
+    /// result is told in a notification, as for every tool.
+    func shrinkVideo(_ url: URL) async {
+        guard isRunning else { return }
+        let tool = ShrinkVideoTool()
+        await withCheckedContinuation { continuation in
+            run(tool.work(inputs: [url], options: tool.defaultOptions)) { continuation.resume() }
+        }
     }
 
     // MARK: Entry points
@@ -98,7 +112,7 @@ final class FilesModule: CheeseModule {
     /// "Files: Merging 3 PDFs… — Cancel", one per job, for the top of the status menu.
     var progressMenuItems: [NSMenuItem] {
         statuses.map { status in
-            let item = ClosureMenuItem(title: "Files: \(status.title) — Cancel") { [weak self] in
+            let item = ClosureMenuItem(title: "Files: \(JobTitles.progress(status)) — Cancel") { [weak self] in
                 Task { await self?.queue.cancel(status.id) }
             }
             item.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
@@ -134,6 +148,7 @@ final class FilesModule: CheeseModule {
     }
 
     private func finished(_ report: JobReport) {
+        finishHandlers.removeValue(forKey: report.id)?()
         if report.wasCancelled {
             CheeseToast.show("Cancelled \(JobTitles.subject(report.inputs))", systemImage: "xmark.circle.fill")
             return

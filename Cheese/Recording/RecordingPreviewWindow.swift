@@ -3,12 +3,25 @@ import AppKit
 import SwiftUI
 import os
 
+/// Shrink Video from the Files module, for the preview's Shrink button.
+struct RecordingShrinker {
+    /// False while the Files module is off.
+    var isAvailable: @MainActor () -> Bool
+    /// Makes a smaller copy beside the recording and returns when that's done.
+    var shrink: @MainActor (URL) async -> Void
+}
+
 /// Shows a finished recording: plays an MP4 (with Trim) or an animated GIF, with Copy, Show in
-/// Finder, Export as GIF and Delete. A recording with two versions asks which one to keep first.
+/// Finder, Export as GIF, Shrink and Delete. A recording with two versions asks which one to keep first.
 @MainActor
 final class RecordingPreviewWindow {
     private var windows: [ObjectIdentifier: NSWindow] = [:]
     private var closeObservers: [ObjectIdentifier: NSObjectProtocol] = [:]
+    private let shrinker: RecordingShrinker?
+
+    init(shrinker: RecordingShrinker? = nil) {
+        self.shrinker = shrinker
+    }
 
     func show(_ choice: RecordingChoice, format: RecordingFormat) {
         let visible = (Screens.underMouse ?? NSScreen.main)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
@@ -21,7 +34,7 @@ final class RecordingPreviewWindow {
         )
         window.title = choice.url.lastPathComponent
         window.isReleasedWhenClosed = false
-        let model = RecordingPreviewModel(choice: choice, format: format) { [weak window] in window?.performClose(nil) }
+        let model = RecordingPreviewModel(choice: choice, format: format, shrinker: shrinker) { [weak window] in window?.performClose(nil) }
         window.contentViewController = NSHostingController(rootView: RecordingPreviewView(model: model))
         window.setContentSize(size)
         window.center()
@@ -50,12 +63,15 @@ final class RecordingPreviewModel {
     let format: RecordingFormat
     let player: AVPlayer?
     var isWorking = false
+    private(set) var isShrinking = false
     @ObservationIgnored weak var playerView: AVPlayerView?
+    @ObservationIgnored private let shrinker: RecordingShrinker?
     @ObservationIgnored private let close: () -> Void
 
-    init(choice: RecordingChoice, format: RecordingFormat, close: @escaping () -> Void) {
+    init(choice: RecordingChoice, format: RecordingFormat, shrinker: RecordingShrinker? = nil, close: @escaping () -> Void) {
         self.choice = choice
         self.format = format
+        self.shrinker = shrinker
         self.close = close
         player = format == .mp4 ? AVPlayer(url: choice.url) : nil
     }
@@ -63,6 +79,19 @@ final class RecordingPreviewModel {
     var url: URL { choice.url }
     /// Everything that acts on the file waits until a version is kept.
     var isChosen: Bool { choice.kept != nil }
+
+    /// Only for a kept Full quality movie: Space Saver already is what Shrink makes.
+    var offersShrink: Bool {
+        format == .mp4 && choice.kept == .full && shrinker?.isAvailable() == true
+    }
+
+    /// The smaller copy is saved beside the recording, which stays as it is.
+    func shrink() async {
+        guard offersShrink, !isShrinking, !isWorking, let shrinker else { return }
+        isShrinking = true
+        await shrinker.shrink(url)
+        isShrinking = false
+    }
 
     func keep(_ version: RecordingVersion) {
         Task {
@@ -191,7 +220,7 @@ private struct RecordingPreviewView: View {
             HStack(spacing: DesignTokens.Spacing.small) {
                 if model.format == .mp4 {
                     Button("Trim", systemImage: "scissors", action: model.trim)
-                        .disabled(model.isWorking || !model.isChosen)
+                        .disabled(model.isWorking || model.isShrinking || !model.isChosen)
                 }
                 Button("Copy", systemImage: "doc.on.doc", action: model.copy)
                     .keyboardShortcut("c")
@@ -201,12 +230,19 @@ private struct RecordingPreviewView: View {
                     Button("Export as GIF", systemImage: "photo.stack", action: model.exportGIF)
                         .disabled(model.isWorking || !model.isChosen)
                 }
+                if model.offersShrink {
+                    Button(model.isShrinking ? "Shrinking…" : "Shrink", systemImage: ToolID.shrinkVideo.symbol) {
+                        Task { await model.shrink() }
+                    }
+                    .disabled(model.isWorking || model.isShrinking)
+                    .help("Save a smaller copy beside this recording")
+                }
                 Spacer()
-                if model.isWorking {
+                if model.isWorking || model.isShrinking {
                     ProgressView().controlSize(.small)
                 }
                 Button("Delete", systemImage: "trash", role: .destructive, action: model.delete)
-                    .disabled(!model.isChosen)
+                    .disabled(model.isShrinking || !model.isChosen)
             }
             .padding(DesignTokens.Spacing.large)
         }

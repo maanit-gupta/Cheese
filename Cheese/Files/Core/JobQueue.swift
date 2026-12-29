@@ -11,6 +11,8 @@ actor JobQueue {
         var completed: Int
         var total: Int
         var isRunning: Bool
+        /// How far along the current file is, 0…1; stays 0 for tools that don't say.
+        var fileProgress = 0.0
     }
 
     nonisolated let maxConcurrent: Int
@@ -27,6 +29,7 @@ actor JobQueue {
         var context: JobContext
         var title: String
         var completed = 0
+        var fileProgress = 0.0
         var task: Task<Void, Never>?
     }
 
@@ -42,12 +45,13 @@ actor JobQueue {
 
     /// Queues a job and starts it if a slot is free.
     @discardableResult
-    func enqueue(_ work: JobWork, context makeContext: (@Sendable (@escaping @Sendable (Int) -> Void) -> JobContext)? = nil) async -> UUID {
-        let id = UUID()
+    func enqueue(_ work: JobWork, id: UUID = UUID(), context makeContext: (@Sendable (@escaping @Sendable (Int) -> Void) -> JobContext)? = nil) async -> UUID {
         let onProgress: @Sendable (Int) -> Void = { [weak self] completed in
             Task { await self?.progress(id, completed: completed) }
         }
-        let context = makeContext?(onProgress) ?? JobContext(tool: work.tool, onProgress: onProgress)
+        let context = makeContext?(onProgress) ?? JobContext(tool: work.tool, onProgress: onProgress) { [weak self] completed, fraction in
+            Task { await self?.progress(id, completed: completed, fileProgress: fraction) }
+        }
         let title = JobTitles.inProgress(work.tool, inputs: work.inputs)
         waiting.append(Entry(id: id, work: work, context: context, title: title))
         order.append(id)
@@ -78,7 +82,7 @@ actor JobQueue {
     var statuses: [Status] {
         order.compactMap { id in
             if let entry = running[id] {
-                return Status(id: id, tool: entry.work.tool, title: entry.title, completed: entry.completed, total: entry.work.total, isRunning: true)
+                return Status(id: id, tool: entry.work.tool, title: entry.title, completed: entry.completed, total: entry.work.total, isRunning: true, fileProgress: entry.fileProgress)
             }
             if let entry = waiting.first(where: { $0.id == id }) {
                 return Status(id: id, tool: entry.work.tool, title: entry.title, completed: 0, total: entry.work.total, isRunning: false)
@@ -116,6 +120,15 @@ actor JobQueue {
     private func progress(_ id: UUID, completed: Int) async {
         guard var entry = running[id], completed > entry.completed else { return }
         entry.completed = completed
+        entry.fileProgress = 0
+        running[id] = entry
+        await onChange(statuses)
+    }
+
+    /// Updates can arrive out of order; one about an earlier file or moment is ignored.
+    private func progress(_ id: UUID, completed: Int, fileProgress: Double) async {
+        guard var entry = running[id], completed == entry.completed, fileProgress > entry.fileProgress else { return }
+        entry.fileProgress = fileProgress
         running[id] = entry
         await onChange(statuses)
     }
@@ -144,6 +157,7 @@ enum JobTitles {
         case .word: "Word documents"
         case .excel: "spreadsheets"
         case .powerPoint: "presentations"
+        case .video: "videos"
         default: "files"
         }
         return "\(inputs.count) \(noun)"
@@ -157,9 +171,22 @@ enum JobTitles {
         "\(tool.verbs.past) \(subject(inputs))"
     }
 
-    /// "3/10": files done out of files queued, across every job. Nil when nothing is running.
+    /// "Shrinking Demo.mp4… 42%", for the status menu.
+    static func progress(_ status: JobQueue.Status) -> String {
+        status.fileProgress > 0 ? "\(status.title) \(percent(status.fileProgress))" : status.title
+    }
+
+    private static func percent(_ fraction: Double) -> String {
+        "\(Int((fraction * 100).rounded()))%"
+    }
+
+    /// "3/10": files done out of files queued, across every job. "42%" for a single file whose
+    /// tool reports its progress. Nil when nothing is running.
     static func indicator(_ statuses: [JobQueue.Status]) -> String? {
         guard !statuses.isEmpty else { return nil }
+        if statuses.count == 1, let only = statuses.first, only.total == 1, only.completed == 0, only.fileProgress > 0 {
+            return percent(only.fileProgress)
+        }
         let completed = statuses.reduce(0) { $0 + $1.completed }
         let total = statuses.reduce(0) { $0 + $1.total }
         return "\(completed)/\(total)"

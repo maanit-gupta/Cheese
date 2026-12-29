@@ -9,7 +9,11 @@ final class SystemRecordingPresenter: RecordingPresenting {
     private var border: RegionBorderWindow?
     private let halo = CursorHalo()
     private let webcam = WebcamBubble()
-    private let preview = RecordingPreviewWindow()
+    private let preview: RecordingPreviewWindow
+
+    init(shrinker: RecordingShrinker? = nil) {
+        preview = RecordingPreviewWindow(shrinker: shrinker)
+    }
 
     func showSetup(_ model: RecordingBarModel, around region: CGRect, onCancel: @escaping () -> Void) {
         closeSetup()

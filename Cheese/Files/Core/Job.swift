@@ -65,6 +65,7 @@ final class JobContext: Sendable {
     let tool: ToolID
     private let fallbackFolder: URL
     private let onProgress: @Sendable (Int) -> Void
+    private let onFileProgress: @Sendable (Int, Double) -> Void
     private let isWritable: @Sendable (URL) -> Bool
     private let state = Mutex(State())
 
@@ -74,6 +75,8 @@ final class JobContext: Sendable {
         var failures: [JobFailure] = []
         var notes: [String] = []
         var completed = 0
+        /// Whole percent of the current file, for tools that report it.
+        var percent = 0
         var wroteToDownloads = false
     }
 
@@ -81,12 +84,14 @@ final class JobContext: Sendable {
         tool: ToolID,
         fallbackFolder: URL = .downloadsDirectory,
         isWritable: @escaping @Sendable (URL) -> Bool = { FileManager.default.isWritableFile(atPath: $0.path(percentEncoded: false)) },
-        onProgress: @escaping @Sendable (Int) -> Void = { _ in }
+        onProgress: @escaping @Sendable (Int) -> Void = { _ in },
+        onFileProgress: @escaping @Sendable (Int, Double) -> Void = { _, _ in }
     ) {
         self.tool = tool
         self.fallbackFolder = fallbackFolder
         self.isWritable = isWritable
         self.onProgress = onProgress
+        self.onFileProgress = onFileProgress
     }
 
     /// The folder outputs for `input` go into: its own folder, or ~/Downloads if that isn't writable.
@@ -170,9 +175,23 @@ final class JobContext: Sendable {
         Self.remove([url])
     }
 
+    /// How far along the current file is, 0…1, for tools that take long over one file.
+    func fileProgress(_ fraction: Double) {
+        let percent = Int(min(max(fraction, 0), 1) * 100)
+        let completed: Int? = state.withLock { state in
+            guard percent > state.percent else { return nil }
+            state.percent = percent
+            return state.completed
+        }
+        if let completed {
+            onFileProgress(completed, Double(percent) / 100)
+        }
+    }
+
     func fileFinished() {
         let completed = state.withLock { state in
             state.completed += 1
+            state.percent = 0
             return state.completed
         }
         onProgress(completed)

@@ -180,7 +180,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ))
         let qr = QRModule()
         self.qr = qr
-        let recording = RecordingController(services: recordingServices(capture: capture, draw: draw))
+        let recording = RecordingController(
+            services: recordingServices(capture: capture, draw: draw),
+            presenter: SystemRecordingPresenter(shrinker: RecordingShrinker(
+                isAvailable: { [weak files] in files?.isRunning ?? false },
+                shrink: { [weak files] url in await files?.shrinkVideo(url) }
+            ))
+        )
         self.recording = recording
         let windowManager = WindowManager()
         let snapper = WindowSnapper(controller: windowManager) { FillLayout.current() }

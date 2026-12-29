@@ -82,7 +82,7 @@ enum InputListInfo {
                   let pages = wordPages(appProperties: String(decoding: app, as: UTF8.self))
             else { return nil }
             return countText(pages, unit: "page")
-        case .html, .markdown, .plainText, .other:
+        case .html, .markdown, .plainText, .video, .other:
             return nil
         }
     }
